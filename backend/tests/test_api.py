@@ -8,6 +8,17 @@ import os
 sys.path.insert(0, os.path.abspath("backend"))
 
 from app.main import app
+from app.db.mongo import mongodb
+
+@pytest.fixture(autouse=True)
+def reset_mongo_client():
+    mongodb.client = None
+    mongodb.db = None
+    yield
+    if mongodb.client is not None:
+        mongodb.client.close()
+    mongodb.client = None
+    mongodb.db = None
 
 @pytest.mark.asyncio
 async def test_health_check():

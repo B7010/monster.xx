@@ -347,8 +347,9 @@ async def report_on_duty(payload: DutyReportRequest, db = Depends(get_db), curre
     query = {"teacher_email": doc["teacher_email"], "date": date_str}
     existing = await db["duty_reports"].find_one(query)
     if existing:
-        await db["duty_reports"].update_one({"_id": existing["_id"]}, {"$set": doc})
         doc["_id"] = existing["_id"]
+        update_fields = {k: v for k, v in doc.items() if k != "_id"}
+        await db["duty_reports"].update_one({"_id": existing["_id"]}, {"$set": update_fields})
     else:
         await db["duty_reports"].insert_one(doc)
 
