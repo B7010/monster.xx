@@ -1690,18 +1690,34 @@ function getHodTodayDepartmentClasses() {
     return false;
   };
 
+  const isKnownOtherDept = (secLower, targetDepts) => {
+    const prefixes = [
+      { keys: ['information', 'it'], test: s => s.startsWith('it-') || s === 'it' },
+      { keys: ['artificial', 'ai', 'data'], test: s => s.startsWith('ai') || s.includes('aids') || s.includes('ai/ds') },
+      { keys: ['computer', 'cse'], test: s => s.startsWith('cse-') || s === 'cse' },
+      { keys: ['electronic', 'ece'], test: s => s.startsWith('ece-') || s === 'ece' },
+      { keys: ['mechanical'], test: s => s.startsWith('mech') },
+      { keys: ['civil'], test: s => s.startsWith('civil') }
+    ];
+    const matchedGroup = prefixes.find(p => p.test(secLower));
+    if (!matchedGroup) return false;
+    return !targetDepts.some(td => matchedGroup.keys.some(k => td.toLowerCase().includes(k)));
+  };
+
   const daySlots = (appState.masterTimetableSlots || []).filter(s => {
     if (s.day !== targetDay) return false;
 
-    const secLower = (s.section || '').toLowerCase();
-    const batch = (appState.studentBatches || []).find(b => b.name === s.section);
-    const bDept = (batch?.dept || '').toLowerCase();
+    const secLower = (s.section || '').toLowerCase().trim();
+    const batch = (appState.studentBatches || []).find(b => (b.name || '').toLowerCase().trim() === secLower);
+    const bDept = (batch?.dept || batch?.department || s.department || '').toLowerCase().trim();
 
     if (activeFilter !== 'all') {
-      return isDeptMatch(activeFilter, secLower, bDept);
+      if (isDeptMatch(activeFilter, secLower, bDept)) return true;
+      return !bDept && !isKnownOtherDept(secLower, [activeFilter]);
     }
 
-    return userDepts.some(ud => isDeptMatch(ud, secLower, bDept));
+    if (userDepts.some(ud => isDeptMatch(ud, secLower, bDept))) return true;
+    return !bDept && !isKnownOtherDept(secLower, userDepts);
   });
 
   // If no day slots exist, strictly return [] (NO fake or unstored classes!)
@@ -4177,7 +4193,7 @@ function renderAdminTables() {
   const hodCount = deduplicateListByEmail(appState.hodsList || []).length;
   const teacherCount = deduplicateListByEmail(appState.teachersList || []).length;
   const subjectCount = (appState.subjectsList || []).length;
-  const batchCount = (appState.batchesList || []).length;
+  const batchCount = (appState.studentBatches || appState.batchesList || []).length;
   const roomCount = (appState.classroomsList || appState.rooms || []).length;
   const activeVersion = (appState.timetableVersions || []).find(v => v.status === 'ACTIVE') || (appState.timetableVersions || [])[0];
 
@@ -4308,11 +4324,9 @@ function renderAdminTables() {
                 ✓ Apply
               </button>
             ` : ''}
-            ${!isActive ? `
-              <button onclick="handleDeleteTimetableVersion('${escapeHTML(v.version)}')" title="Delete Draft / Version" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-              </button>
-            ` : '<span class="text-[10px] font-bold text-slate-400 italic">Protected (Active)</span>'}
+            <button onclick="handleDeleteTimetableVersion('${escapeHTML(v.version)}')" title="${isActive ? 'Deactivate & Delete Active Version' : 'Delete Draft / Version'}" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            </button>
           </div>
         </td>
       `;
@@ -4341,12 +4355,10 @@ function renderAdminTables() {
               ✓ Apply Campus-Wide
             </button>
           ` : ''}
-          ${!isActive ? `
-            <button onclick="handleDeleteTimetableVersion('${escapeHTML(v.version)}')" class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-lg transition flex items-center gap-1 cursor-pointer">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-              <span>Delete Draft</span>
-            </button>
-          ` : '<span class="text-xs font-bold text-emerald-800 bg-emerald-100/70 px-2.5 py-1 rounded-lg">Campus Live</span>'}
+          <button onclick="handleDeleteTimetableVersion('${escapeHTML(v.version)}')" class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-lg transition flex items-center gap-1 cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            <span>${isActive ? 'Deactivate & Delete' : 'Delete Draft'}</span>
+          </button>
         </div>
       `;
       vCardsContainer.appendChild(div);
@@ -4354,17 +4366,16 @@ function renderAdminTables() {
   }
 }
 
-// Delete Draft Timetable Version
+// Delete or Deactivate Timetable Version
 function handleDeleteTimetableVersion(versionStr) {
   const target = (appState.timetableVersions || []).find(v => v.version === versionStr);
   if (!target) return;
 
-  if (target.status === 'ACTIVE') {
-    showToast('Cannot delete currently active timetable version. Make another version active first.', 'error');
-    return;
-  }
+  const confirmMsg = target.status === 'ACTIVE'
+    ? `Version ${versionStr} is currently ACTIVE campus-wide. Are you sure you want to deactivate and delete it?`
+    : `Are you sure you want to delete draft timetable version ${versionStr}?`;
 
-  if (!confirm(`Are you sure you want to delete draft timetable version ${versionStr}?`)) {
+  if (!confirm(confirmMsg)) {
     return;
   }
 
@@ -5279,6 +5290,7 @@ function renderAdminBatches() {
 
   container.innerHTML = '';
   const batches = appState.studentBatches || [];
+  document.querySelectorAll('.admin-badge-classes').forEach(el => { el.textContent = batches.length; });
 
   if (batches.length === 0) {
     container.innerHTML = `
@@ -5575,14 +5587,16 @@ async function runTimetableGeneration() {
         teacher: m.teacher,
         subject: `${m.subject} (Theory)`,
         sections: secList,
-        quota: m.theoryQuota || 3
+        quota: parseInt(m.periodsPerWeek || m.theoryQuota || m.quota) || 3,
+        maxDailySlots: parseInt(m.maxDailySlots) || 2
       });
     } else {
       theoryTasks.push({
         teacher: m.teacher,
         subject: m.subject,
         sections: secList,
-        quota: m.quota || m.theoryQuota || 5
+        quota: parseInt(m.periodsPerWeek || m.quota || m.theoryQuota) || 5,
+        maxDailySlots: parseInt(m.maxDailySlots) || 2
       });
     }
   });
@@ -5674,10 +5688,10 @@ async function runTimetableGeneration() {
         const candidateMappings = theoryTasks.filter(m => {
           if (!m.sections.includes(sec)) return false;
           const assignedCount = sectionSubjectCount.get(`${sec}_${m.subject}`) || 0;
-          if (assignedCount >= (m.quota || 5)) return false;
-          // Max 2 periods of same subject per day
+          if (assignedCount >= m.quota) return false;
+          // Respect maxDailySlots per subject per day (default 2)
           const dayCount = sectionDaySubjectCount.get(`${day}_${sec}_${m.subject}`) || 0;
-          if (dayCount >= 2) return false;
+          if (dayCount >= (m.maxDailySlots || 2)) return false;
 
           // STRICT TEACHER COLLISION CHECK: Is teacher already teaching another class at this (day, p)?
           const tKey = `${day}_${p}_${m.teacher}`;
@@ -5708,23 +5722,9 @@ async function runTimetableGeneration() {
           sectionSubjectCount.set(`${sec}_${chosen.subject}`, (sectionSubjectCount.get(`${sec}_${chosen.subject}`) || 0) + 1);
           sectionDaySubjectCount.set(`${day}_${sec}_${chosen.subject}`, (sectionDaySubjectCount.get(`${day}_${sec}_${chosen.subject}`) || 0) + 1);
         } else {
-          // Free period or secondary allocation
-          const anyAvailable = theoryTasks.filter(m => {
-            if (!m.sections.includes(sec)) return false;
-            const tKey = `${day}_${p}_${m.teacher}`;
-            return !teacherBusy.has(tKey);
-          });
-
-          if (anyAvailable.length > 0 && Math.random() > 0.4) {
-            const chosen = anyAvailable[Math.floor(Math.random() * anyAvailable.length)];
-            const secBaseRoom = getBatchBaseRoom(sec);
-            teacherBusy.set(`${day}_${p}_${chosen.teacher}`, chosen.teacher);
-            sectionSchedule.set(sKey, `${chosen.subject} (${chosen.teacher} • ${secBaseRoom})`);
-          } else {
-            // Elective / Seminar / Library slot
-            const secBaseRoom = getBatchBaseRoom(sec);
-            sectionSchedule.set(sKey, (p === 7) ? `Library / Seminar (${secBaseRoom})` : (p === 6 ? `Sports / Club (${secBaseRoom})` : `Study Hour (${secBaseRoom})`));
-          }
+          // Strict quota & daily cap respected: do not overflow subject quotas into free periods
+          const secBaseRoom = getBatchBaseRoom(sec);
+          sectionSchedule.set(sKey, (p === 7) ? `Library / Seminar (${secBaseRoom})` : (p === 6 ? `Sports / Club (${secBaseRoom})` : `Study Hour (${secBaseRoom})`));
         }
       }
     }
@@ -6191,6 +6191,12 @@ document.addEventListener('DOMContentLoaded', () => {
         syncFromCloudFirestore();
         if (appState.currentUser) {
           syncWithBackend();
+        }
+        // Connect WebSockets with verified Firebase session
+        if (window.WSClient && typeof window.WSClient.connect === 'function') {
+          const dept = appState.currentUser?.dept || 'Information Technology';
+          const uid = appState.currentUser?.email || appState.currentUser?.id || fbUser.email || fbUser.uid;
+          window.WSClient.connect(dept, uid);
         }
       }
     });

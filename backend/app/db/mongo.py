@@ -143,6 +143,7 @@ class MockDatabase:
     def _seed_initial_data(self):
         self["users"]._data = [
             {"_id": "usr-admin-1", "email": "canvaonly322@gmail.com", "name": "System Administrator", "role": "admin", "department": "Central Administration", "is_active": True},
+            {"_id": "usr-admin-2", "email": "balaselvaraja94@gmail.com", "name": "Balaselvaraja", "role": "admin", "department": "Central Administration", "is_active": True},
             {"_id": "usr-hod-1", "email": "hod.it@college.edu", "name": "Dr. Ramesh Babu", "role": "hod", "department": "Information Technology", "is_active": True},
             {"_id": "usr-teacher-1", "email": "arun@college.edu", "name": "Arun Kumar", "role": "teacher", "department": "Information Technology", "is_active": True}
         ]
