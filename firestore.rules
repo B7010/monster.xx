@@ -2,69 +2,235 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Authentication Guard: Requests must be signed by valid Firebase Cloud Auth credentials
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: campus_system
+    // Document ID: admins
+    // Fields:
+    //   - emails: list<string> (required, max 50) - lowercased admin emails
+    //
+    // Document ID: state
+    // Fields:
+    //   - users, hodsList, teachersList, subjectsList, classroomsList,
+    //     rooms, studentBatches, collegeBellSchedule, subjectTeacherMappings,
+    //     masterTimetableSlots, teacherTodayClasses, liveMonitoring,
+    //     availableSubstitutes, timetableVersions, leavesList, weeklyTopics,
+    //     notificationsList, _deletedEntityIds: list (optional, bounded)
+    //   - hodStats, teacherDutyReports, teacherCheckInTimeliness: map (optional)
+    //   - mobileFrame, teacherCheckedIn, _cleanDataV22: bool (optional)
+    //   - hodSelectedDeptFilter: string (optional, <= 50 chars)
+    //   - activeRole: string (optional, in ['admin', 'hod', 'teacher'])
+    //   NOTE: Plaintext 'password' fields are strictly forbidden.
+    //
+    // Collection: users
+    // Document ID: {userId} (matches Firebase Auth UID)
+    // Fields:
+    //   - uid, id, name, email, role, department, phone, photoURL,
+    //     status, createdAt, updatedAt
+    //   NOTE: 'role', 'uid', 'id', 'createdAt' are immutable for non-admins.
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Authentication Guard: Requests must be signed by valid Firebase Auth credentials
     function isAuthenticated() {
       return request.auth != null;
     }
 
-    // Helper: Check if authenticated user is registered as an Administrator
+    // Ownership Guard: Check if the authenticated user owns the target document
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Admin Guard: Verified via Firebase custom claim OR existing campus_system/admins registry.
+    // Open bootstrap is intentionally disabled: if campus_system/admins does not exist,
+    // only a custom-claim admin (request.auth.token.admin == true) has admin rights.
     function isAdmin() {
-      return isAuthenticated() && request.auth.token.email != null && (
-        !exists(/databases/$(database)/documents/campus_system/admins) ||
-        request.auth.token.email.lower() in get(/databases/$(database)/documents/campus_system/admins).data.emails
+      return isAuthenticated() && (
+        request.auth.token.admin == true ||
+        (
+          request.auth.token.email != null &&
+          exists(/databases/$(database)/documents/campus_system/admins) &&
+          get(/databases/$(database)/documents/campus_system/admins).data.emails is list &&
+          request.auth.token.email.lower() in get(/databases/$(database)/documents/campus_system/admins).data.emails
+        )
       );
     }
 
-    // Enterprise Password Guard: Forbid any document containing a plaintext password
+    // HOD Guard: Verified via Firebase custom claim OR verified role in /users/{uid}
+    function isHOD() {
+      return isAuthenticated() && (
+        request.auth.token.role == 'hod' ||
+        request.auth.token.hod == true ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'hod'
+        )
+      );
+    }
+
+    // Schema & Field Helpers
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+             (request.resource.data[field] is string &&
+              request.resource.data[field].size() >= minLen &&
+              request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalBool(field) {
+      return !(field in request.resource.data) || request.resource.data[field] is bool;
+    }
+
+    function isValidOptionalMap(field) {
+      return !(field in request.resource.data) || request.resource.data[field] is map;
+    }
+
+    function isValidOptionalList(field, maxSize) {
+      return !(field in request.resource.data) ||
+             (request.resource.data[field] is list && request.resource.data[field].size() <= maxSize);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() <= 150 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Enterprise Password Guard: Forbid plaintext passwords
     function hasNoPlaintextPassword() {
       return !('password' in request.resource.data) &&
              (!('users' in request.resource.data) || !request.resource.data.users.hasAny(['password']));
     }
 
-    // Tombstone Protection Guard (H4):
-    // Only verified Administrators can mutate _deletedEntityIds (add or change tombstones).
-    // Regular faculty/staff updates (duty reports, check-ins, leaves, topics) are allowed
-    // as long as _deletedEntityIds remains unchanged.
-    function isAllowedTombstoneOperation() {
-      return resource == null ||
-             (!('_deletedEntityIds' in request.resource.data) && !('_deletedEntityIds' in resource.data)) ||
-             (('_deletedEntityIds' in request.resource.data) && ('_deletedEntityIds' in resource.data) && request.resource.data._deletedEntityIds == resource.data._deletedEntityIds) ||
-             isAdmin();
+    // ===============================================================
+    // Domain Validators (Used in both create and update)
+    // ===============================================================
+
+    function isValidAdminRegistry(data) {
+      return hasOnlyAllowedFields(['emails']) &&
+             hasNoPlaintextPassword() &&
+             'emails' in data &&
+             data.emails is list &&
+             data.emails.size() <= 50;
     }
+
+    function isValidCampusState(data) {
+      return hasOnlyAllowedFields([
+               'users', 'hodsList', 'teachersList', 'subjectsList',
+               'classroomsList', 'rooms', 'studentBatches',
+               'collegeBellSchedule', 'subjectTeacherMappings',
+               'masterTimetableSlots', 'teacherTodayClasses',
+               'liveMonitoring', 'availableSubstitutes',
+               'timetableVersions', 'leavesList', 'weeklyTopics',
+               'notificationsList', '_deletedEntityIds',
+               'hodStats', 'teacherDutyReports', 'teacherCheckInTimeliness',
+               'mobileFrame', 'teacherCheckedIn', '_cleanDataV22',
+               'hodSelectedDeptFilter', 'activeRole'
+             ]) &&
+             hasNoPlaintextPassword() &&
+             isValidOptionalList('users', 1000) &&
+             isValidOptionalList('hodsList', 200) &&
+             isValidOptionalList('teachersList', 1000) &&
+             isValidOptionalList('subjectsList', 1000) &&
+             isValidOptionalList('classroomsList', 500) &&
+             isValidOptionalList('rooms', 500) &&
+             isValidOptionalList('studentBatches', 500) &&
+             isValidOptionalList('collegeBellSchedule', 30) &&
+             isValidOptionalList('subjectTeacherMappings', 2000) &&
+             isValidOptionalList('masterTimetableSlots', 5000) &&
+             isValidOptionalList('teacherTodayClasses', 200) &&
+             isValidOptionalList('liveMonitoring', 1000) &&
+             isValidOptionalList('availableSubstitutes', 500) &&
+             isValidOptionalList('timetableVersions', 100) &&
+             isValidOptionalList('leavesList', 2000) &&
+             isValidOptionalList('weeklyTopics', 2000) &&
+             isValidOptionalList('notificationsList', 1000) &&
+             isValidOptionalList('_deletedEntityIds', 5000) &&
+             isValidOptionalMap('hodStats') &&
+             isValidOptionalMap('teacherDutyReports') &&
+             isValidOptionalMap('teacherCheckInTimeliness') &&
+             isValidOptionalBool('mobileFrame') &&
+             isValidOptionalBool('teacherCheckedIn') &&
+             isValidOptionalBool('_cleanDataV22') &&
+             isValidOptionalString('hodSelectedDeptFilter', 0, 50) &&
+             (!('activeRole' in data) || data.activeRole in ['admin', 'hod', 'teacher']);
+    }
+
+    function isValidUser(data, userId) {
+      return hasOnlyAllowedFields([
+               'uid', 'id', 'name', 'email', 'role',
+               'department', 'phone', 'photoURL', 'status',
+               'createdAt', 'updatedAt'
+             ]) &&
+             hasNoPlaintextPassword() &&
+             (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
+             isValidOptionalString('id', 1, 128) &&
+             isValidOptionalString('name', 1, 100) &&
+             (!('email' in data) || isValidEmail(data.email)) &&
+             (!('role' in data) || data.role in ['admin', 'hod', 'teacher']) &&
+             isValidOptionalString('department', 0, 100) &&
+             isValidOptionalString('phone', 0, 30) &&
+             isValidOptionalString('photoURL', 0, 500) &&
+             isValidOptionalString('status', 0, 30);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
 
     // Admin Registry document (campus_system/admins)
-    // Stores authorized admin emails: { emails: ["admin@college.edu", ...] }
+    // Only verified admins can read or mutate the admin registry.
     match /campus_system/admins {
-      allow read: if isAuthenticated();
-      // Only existing admins can add/remove admin emails (or bootstrap if document doesn't exist yet)
-      allow write: if isAuthenticated() && (
-        !exists(/databases/$(database)/documents/campus_system/admins) ||
-        (request.auth.token.email != null && request.auth.token.email.lower() in resource.data.emails)
-      );
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidAdminRegistry(request.resource.data);
+      allow delete: if isAdmin();
     }
 
-    // Campus System State collection (campus_system/state)
-    match /campus_system/{docId} {
-      // Allow authenticated campus faculty and students to read campus state
+    // Campus System State document (campus_system/state)
+    // Authenticated faculty/staff can read campus state.
+    // Only Admins can create/delete or mutate protected fields (users, hodsList, _deletedEntityIds).
+    // Verified HODs can update operational timetable/monitoring/leave state.
+    match /campus_system/state {
       allow read: if isAuthenticated();
-
-      // Allow write only if authenticated, password properties are absent,
-      // and tombstone modifications are performed by verified Administrators
-      allow write: if isAuthenticated() && 
-                      hasNoPlaintextPassword() && 
-                      isAllowedTombstoneOperation();
+      allow create: if isAdmin() && isValidCampusState(request.resource.data);
+      allow update: if isValidCampusState(request.resource.data) && (
+        isAdmin() ||
+        (isHOD() && areImmutableFieldsUnchanged(['users', 'hodsList', '_deletedEntityIds']))
+      );
+      allow delete: if isAdmin();
     }
 
     // Users directory collection
+    // Users can only read/write their own profile without escalating roles; Admins have full access.
     match /users/{userId} {
-      allow read: if isAuthenticated();
-      allow write: if isAuthenticated() && !('password' in request.resource.data);
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isValidUser(request.resource.data, userId) && (
+        isAdmin() ||
+        (isOwner(userId) && (!('role' in request.resource.data) || request.resource.data.role == 'teacher'))
+      );
+      allow update: if isValidUser(request.resource.data, userId) && (
+        isAdmin() ||
+        (isOwner(userId) && areImmutableFieldsUnchanged(['role', 'uid', 'id', 'createdAt']))
+      );
+      allow delete: if isAdmin();
     }
 
-    // Default deny all other paths
+    // Default deny all other paths (including any other /campus_system/{docId})
     match /{document=**} {
       allow read, write: if false;
     }
   }
 }
-

@@ -1,6 +1,6 @@
 ﻿from fastapi import APIRouter, Depends, HTTPException
 from typing import List, Optional
-from app.core.security import require_role
+from app.core.security import require_role, get_current_user
 from app.db.mongo import get_db
 from app.models.room import RoomCreate, RoomUpdate, RoomResponse
 import uuid
@@ -8,7 +8,7 @@ import uuid
 router = APIRouter(prefix="/rooms", tags=["Classrooms"])
 
 @router.get("", response_model=List[RoomResponse])
-async def list_rooms(department: Optional[str] = None, db = Depends(get_db)):
+async def list_rooms(department: Optional[str] = None, db = Depends(get_db), current_user = Depends(get_current_user)):
     query = {}
     if department:
         query["department"] = department

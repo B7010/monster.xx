@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from typing import List, Optional
-from app.core.security import require_role
+from app.core.security import require_role, get_current_user
 from app.db.mongo import get_db
 from app.models.timetable import TimetableGenerateRequest, TimetableResponse
 from app.services.timetable_solver import generate_timetable_schedule
@@ -11,14 +11,14 @@ import datetime
 router = APIRouter(prefix="/timetable", tags=["Timetable"])
 
 @router.get("/versions", response_model=List[TimetableResponse])
-async def list_timetable_versions(department: Optional[str] = None, db = Depends(get_db)):
+async def list_timetable_versions(department: Optional[str] = None, db = Depends(get_db), current_user = Depends(get_current_user)):
     query = {}
     if department:
         query["department"] = department
     return await db["timetables"].find(query).to_list(20)
 
 @router.get("/active", response_model=Optional[TimetableResponse])
-async def get_active_timetable(department: str = "Information Technology", db = Depends(get_db)):
+async def get_active_timetable(department: str = "Information Technology", db = Depends(get_db), current_user = Depends(get_current_user)):
     doc = await db["timetables"].find_one({"department": department, "status": "ACTIVE"})
     if not doc:
         # Fallback to any active
@@ -41,9 +41,17 @@ async def generate_timetable(payload: TimetableGenerateRequest, db = Depends(get
         periods_per_day=payload.periods_per_day or 7
     )
 
-    # Generate version string based on current count
-    count = len(await db["timetables"].find().to_list(100))
-    version_str = f"v3.{count + 1}"
+    # Generate version string from max existing version number
+    existing_tts = await db["timetables"].find().to_list(500)
+    max_minor = 0
+    for tt in existing_tts:
+        ver = str(tt.get("version") or "")
+        if ver.startswith("v3."):
+            try:
+                max_minor = max(max_minor, int(ver.split(".", 1)[1]))
+            except ValueError:
+                pass
+    version_str = f"v3.{max_minor + 1}"
 
     timetable_doc = {
         "_id": str(uuid.uuid4()),

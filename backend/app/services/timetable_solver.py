@@ -70,16 +70,24 @@ def generate_timetable_schedule(
 
     period_definitions = COLLEGE_BELL_SCHEDULE[:periods_per_day]
 
-    # Helper: find teacher for subject
-    def find_teacher_for_subject(sub_name: str) -> Dict[str, Any]:
+    teacher_assign_count = {} # teacher_name -> total assigned slots
+
+    # Helper: find teacher for subject, distributing across matched teachers
+    def find_teacher_for_subject(sub_name: str, day: Optional[str] = None, period: Optional[int] = None) -> Dict[str, Any]:
         matched = [t for t in teachers if t.get("subject", "").lower() in sub_name.lower() or sub_name.lower() in t.get("subject", "").lower()]
-        return matched[0] if matched else teachers[0]
+        candidates = matched if matched else teachers
+        if day is not None and period is not None:
+            free = [t for t in candidates if (day, period, t.get("name", "Faculty")) not in teacher_busy]
+            if free:
+                candidates = free
+        return min(candidates, key=lambda t: teacher_assign_count.get(t.get("name", "Faculty"), 0))
 
     # PHASE 0: NAAN MUDHALVAN MANDATORY 4-PERIOD SLOTS (EVERY MONDAY MORNING: PERIODS 1, 2, 3, 4)
     if enable_naan_mudhalvan and "Monday" in days:
         for sec in sections:
             for p_num in [1, 2, 3, 4]:
                 p_time = next((p["time"] for p in period_definitions if p["period"] == p_num), "09:00 - 09:50")
+                room_busy.add(("Monday", p_num, "Smart Hall"))
                 section_schedule[("Monday", sec, p_num)] = {
                     "day": "Monday",
                     "period": p_num,
@@ -126,6 +134,7 @@ def generate_timetable_schedule(
                         # Lock teacher
                         teacher_busy.add(t_key1)
                         teacher_busy.add(t_key2)
+                        teacher_assign_count[teacher_name] = teacher_assign_count.get(teacher_name, 0) + 2
                         # Lock room
                         r_code = available_lab["room_code"]
                         room_busy.add((d, p1, r_code))
@@ -165,7 +174,7 @@ def generate_timetable_schedule(
                 candidate_subjects = []
                 for sub in theory_subjects:
                     sub_name = sub["name"]
-                    t_assigned = find_teacher_for_subject(sub_name)
+                    t_assigned = find_teacher_for_subject(sub_name, d, p_num)
                     t_name = t_assigned.get("name", "Faculty")
 
                     # Hard constraint: Is teacher teaching another section at (d, p_num)?
@@ -178,23 +187,22 @@ def generate_timetable_schedule(
 
                     candidate_subjects.append((sub, t_name))
 
-                if candidate_subjects:
+                # Pick available room (do NOT fall back to theory_rooms[0] if all rooms are busy)
+                chosen_room = None
+                for r in theory_rooms:
+                    rk = (d, p_num, r["room_code"])
+                    if rk not in room_busy:
+                        chosen_room = r
+                        break
+
+                if candidate_subjects and chosen_room:
                     # Pick subject with lowest count so far
                     candidate_subjects.sort(key=lambda item: section_subject_count.get((sec, item[0]["name"]), 0))
                     chosen_sub, chosen_teacher = candidate_subjects[0]
 
-                    # Pick available room
-                    chosen_room = None
-                    for r in theory_rooms:
-                        rk = (d, p_num, r["room_code"])
-                        if rk not in room_busy:
-                            chosen_room = r
-                            break
-                    if not chosen_room:
-                        chosen_room = theory_rooms[0]
-
                     r_code = chosen_room["room_code"]
                     teacher_busy.add((d, p_num, chosen_teacher))
+                    teacher_assign_count[chosen_teacher] = teacher_assign_count.get(chosen_teacher, 0) + 1
                     room_busy.add((d, p_num, r_code))
 
                     section_subject_count[(sec, chosen_sub["name"])] = section_subject_count.get((sec, chosen_sub["name"]), 0) + 1

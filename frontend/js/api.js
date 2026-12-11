@@ -35,16 +35,30 @@ class ApiClient {
       ...(options.headers || {})
     };
 
-    try {
-      const response = await fetch(url, { ...options, headers });
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({ detail: response.statusText }));
-        throw new Error(errorData.detail || `Request failed with status ${response.status}`);
+    const maxRetries = 2;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        const response = await fetch(url, { ...options, headers });
+        if (response.status === 503 && attempt < maxRetries) {
+          const delayMs = 2000 * (attempt + 1);
+          console.warn(`API 503 on [${endpoint}] (Render waking up), retrying in ${delayMs}ms...`);
+          await new Promise((r) => setTimeout(r, delayMs));
+          continue;
+        }
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({ detail: response.statusText }));
+          throw new Error(errorData.detail || `Request failed with status ${response.status}`);
+        }
+        return await response.json();
+      } catch (error) {
+        if (attempt === maxRetries) {
+          console.error(`API Error [${endpoint}]:`, error);
+          throw error;
+        }
+        // Only retry on 503 above; rethrow non-503 errors immediately
+        console.error(`API Error [${endpoint}]:`, error);
+        throw error;
       }
-      return await response.json();
-    } catch (error) {
-      console.error(`API Error [${endpoint}]:`, error);
-      throw error;
     }
   }
 

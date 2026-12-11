@@ -8,7 +8,7 @@ import uuid
 router = APIRouter(prefix="/teachers", tags=["Teachers"])
 
 @router.get("", response_model=List[TeacherResponse])
-async def list_teachers(department: Optional[str] = None, status: Optional[str] = None, db = Depends(get_db)):
+async def list_teachers(department: Optional[str] = None, status: Optional[str] = None, db = Depends(get_db), current_user = Depends(get_current_user)):
     query = {}
     if department:
         query["department"] = department

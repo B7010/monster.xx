@@ -747,6 +747,9 @@ function handleLogout() {
   if (typeof currentActiveTeacherClass !== 'undefined') {
     currentActiveTeacherClass = null;
   }
+  if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
+    window.WSClient.disconnect();
+  }
   saveState();
   updateAuthUI();
   showToast('You have signed out successfully.', 'info');
@@ -992,7 +995,10 @@ async function syncWithBackend() {
       }
     } catch (e) {}
 
-    saveState();
+    if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
+    window.WSClient.disconnect();
+  }
+  saveState();
     renderActiveViews();
     console.log('⚡ [Backend Sync] Successfully updated state from FastAPI backend');
   } catch (err) {
@@ -1017,6 +1023,9 @@ function setRole(roleName) {
   }
 
   appState.activeRole = roleName;
+  if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
+    window.WSClient.disconnect();
+  }
   saveState();
 
   // Highlight active role button
@@ -2697,13 +2706,6 @@ async function handleTeacherDutyToggle(isChecked) {
     }
   }
 
-  // Sync to Firebase Cloud Firestore collection 'duty_reports'
-  if (window.FirebaseSync && typeof FirebaseSync.saveDocument === 'function') {
-    const docKey = `${localToday}_${teacherEmail.replace(/[^a-zA-Z0-9]/g, '_')}`;
-    FirebaseSync.saveDocument('duty_reports', docKey, reportObj)
-      .catch(e => console.warn('Firestore duty report sync note:', e.message));
-  }
-
   if (isChecked) {
     if (isLateComer) {
       showToast('⚠️ Reported On Duty (Flagged as LATE COMER - reported after period start).', 'warning');
@@ -2785,8 +2787,9 @@ async function handleTeacherCheckIn(classObj) {
         showToast(`Checked in successfully! Room ${targetRoom} status is now ACTIVE.`, 'success');
       }
     } catch (err) {
-      console.warn('GPS Verification fallback:', err.message);
-      showToast(`Location notice: ${err.message} (Checked in under Classroom Mode)`, 'info');
+      console.warn('GPS Verification failed:', err.message);
+      showToast(err.message || 'GPS verification failed. Check-in aborted.', 'error');
+      return;
     }
 
     appState.teacherCheckedIn = true;
@@ -3881,7 +3884,10 @@ async function syncTopicTracker() {
             });
           }
         });
-        saveState();
+        if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
+    window.WSClient.disconnect();
+  }
+  saveState();
       }
     }
   } catch (e) {
@@ -3918,6 +3924,9 @@ function applyGeneratedTimetable() {
     });
   }
 
+  if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
+    window.WSClient.disconnect();
+  }
   saveState();
   renderAdminTables();
   renderAdminTimetable();
@@ -5104,12 +5113,6 @@ function handleAddSubjectMapping(e) {
 
   saveState(true);
 
-  // Firestore cloud persistence
-  if (window.FirebaseSync && typeof FirebaseSync.saveDocument === 'function') {
-    FirebaseSync.saveDocument('subject_mappings', mappingObj.id, mappingObj)
-      .catch(e => console.warn('Firestore mapping cloud save:', e.message));
-  }
-
   renderSubjectMappings();
   closeModal('modal-add-subject-mapping');
   showToast(`Mapping added: ${teacher} ➔ ${subject} (${sections.join(', ')} • ${quota} periods/wk)`, 'success');
@@ -5128,11 +5131,6 @@ function handleDeleteSubjectMapping(mapId) {
 
   appState.subjectTeacherMappings = (appState.subjectTeacherMappings || []).filter(m => m.id !== mapId);
   saveState(true);
-
-  // Firestore delete
-  if (window.FirebaseSync && typeof FirebaseSync.deleteDocument === 'function') {
-    FirebaseSync.deleteDocument('subject_mappings', mapId).catch(e => console.warn('Firestore mapping delete:', e.message));
-  }
 
   renderSubjectMappings();
   showToast('Mapping deleted.', 'info');
@@ -5504,6 +5502,9 @@ async function runTimetableGeneration() {
     generatedBy: 'AI Scheduler (7-Periods)'
   });
 
+  if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
+    window.WSClient.disconnect();
+  }
   saveState();
 
   updateProgress(100, 'AI Schedule Generation Complete!');
@@ -5517,13 +5518,16 @@ async function runTimetableGeneration() {
   // Sync with FastAPI backend if live
   if (window.ApiClient) {
     try {
-      await ApiClient.generateTimetable({
+      const res = await ApiClient.generateTimetable({
         department: 'Information Technology',
         term: 'Odd Semester 2026-27',
         sections: sections,
         days: days,
         periods_per_day: 7
       });
+      if (res && (res.id || res._id || res.timetable_id)) {
+        window.lastGeneratedTimetableId = res.id || res._id || res.timetable_id;
+      }
       console.log('✅ Timetable generated and synchronized with MongoDB backend');
     } catch (err) {
       console.warn('Backend timetable sync notice:', err.message);
@@ -5778,7 +5782,10 @@ function resetAllData() {
     localStorage.removeItem('mymonitor_state');
     localStorage.removeItem('mymoniter_state');
     appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
-    saveState();
+    if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
+    window.WSClient.disconnect();
+  }
+  saveState();
     updateAuthUI();
     renderActiveViews();
     showToast('Reset data to default state.', 'info');
@@ -5790,18 +5797,27 @@ document.addEventListener('DOMContentLoaded', () => {
   startClock();
   updateAuthUI();
 
-  // Initialize Real-time WebSockets
+  // Initialize Real-time WebSockets (only if user is already authenticated)
   if (window.WSClient) {
-    const dept = appState.currentUser?.dept || 'Information Technology';
-    const uid = appState.currentUser?.id || 'usr-admin-1';
-    window.WSClient.connect(dept, uid);
+    if (appState.currentUser) {
+      const dept = appState.currentUser.dept || 'Information Technology';
+      const uid = appState.currentUser.email || appState.currentUser.id;
+      window.WSClient.connect(dept, uid);
+    }
 
     window.WSClient.on('live_update', (data) => {
       console.log('⚡ [Live WebSocket Update]:', data);
-      if (data.type === 'STATUS_UPDATE') {
-        const target = appState.liveMonitoring.find(c => c.room === data.room || c.class === data.class_name);
+      if (data.type === 'STATUS_UPDATE' || data.type === 'CHECK_IN_UPDATE') {
+        const roomVal = data.room_code || data.room;
+        const target = (appState.liveMonitoring || []).find(c =>
+          (roomVal && c.room === roomVal) ||
+          (data.class_name && c.class === data.class_name) ||
+          (data.teacher_email && (c.teacher_email || '').toLowerCase() === data.teacher_email.toLowerCase())
+        );
         if (target) {
-          target.status = data.status;
+          target.status = data.type === 'CHECK_IN_UPDATE' ? (data.status || 'ACTIVE') : (data.status || target.status);
+          if (data.exact_status) target.exactStatus = data.exact_status;
+          else if (data.type === 'CHECK_IN_UPDATE') target.exactStatus = 'IN ROOM (ON TIME)';
           if (data.teacher) target.teacher = data.teacher;
           renderHodDashboard();
         }
@@ -5820,17 +5836,6 @@ document.addEventListener('DOMContentLoaded', () => {
           const latenessNotice = report.is_late_comer ? ' (Flagged as LATE COMER)' : '';
           showToast(`📋 Faculty Duty Update: ${report.teacher_name} is ${report.status}${latenessNotice}.`, 'info');
         }
-      } else if (data.type === 'CHECK_IN_UPDATE') {
-        const session = (appState.liveMonitoring || []).find(c => 
-          c.room === data.room_code || 
-          c.class === data.class_name ||
-          (data.teacher_email && (c.teacher_email || '').toLowerCase() === data.teacher_email.toLowerCase())
-        );
-        if (session) {
-          session.status = 'ACTIVE';
-          session.exactStatus = data.exact_status || 'IN ROOM (ON TIME)';
-          renderHodDashboard();
-        }
       } else if (data.type === 'SUBSTITUTE_ASSIGNED' || data.type === 'SUBSTITUTION_ALERT') {
         const sub = data.substitution || data;
         const target = (appState.liveMonitoring || []).find(c => c.id == (sub.session_id || data.session_id) || c.class === (sub.class_name || data.class_name));
@@ -5843,8 +5848,8 @@ document.addEventListener('DOMContentLoaded', () => {
       } else if (data.type === 'TIMETABLE_APPLIED' || data.type === 'TIMETABLE_UPDATE') {
         showToast(`New Timetable (${data.version || 'Updated'}) applied campus-wide!`, 'info');
         syncWithBackend();
-      } else if (data.type === 'LEAVE_STATUS_UPDATE') {
-        const leave = data.leave;
+      } else if (data.type === 'LEAVE_STATUS_UPDATE' || data.type === 'LEAVE_APPROVED') {
+        const leave = data.leave || (data.leave_id ? { id: data.leave_id, status: data.status || 'APPROVED', teacher_name: data.teacher_name } : null);
         if (leave && leave.id) {
           appState.leavesList = appState.leavesList || [];
           const lIdx = appState.leavesList.findIndex(l => l.id == leave.id);
@@ -5888,7 +5893,10 @@ document.addEventListener('DOMContentLoaded', () => {
           } else {
             appState.weeklyTopics.unshift(formatted);
           }
-          saveState();
+          if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
+    window.WSClient.disconnect();
+  }
+  saveState();
           renderHodTopicTracker();
           renderHodTodayTopicsSummary();
           renderTeacherTopicPromptCard();
@@ -5896,7 +5904,10 @@ document.addEventListener('DOMContentLoaded', () => {
       } else if (data.type === 'TOPIC_DELETED') {
         if (data.week_key) {
           appState.weeklyTopics = (appState.weeklyTopics || []).filter(t => t.weekKey !== data.week_key);
-          saveState();
+          if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
+    window.WSClient.disconnect();
+  }
+  saveState();
           renderHodTopicTracker();
           renderHodTodayTopicsSummary();
         }
@@ -5941,14 +5952,21 @@ document.addEventListener('DOMContentLoaded', () => {
 // =========================================================================
 // FIREBASE CLOUD FIRESTORE REAL-TIME SYNCHRONIZATION
 // =========================================================================
+let _firestoreUnsubscribe = null;
 function syncFromCloudFirestore() {
   if (!window.FirebaseDb) {
     setTimeout(syncFromCloudFirestore, 400);
     return;
   }
 
+  // Unsubscribe any existing listener before attaching a new one
+  if (typeof _firestoreUnsubscribe === 'function') {
+    try { _firestoreUnsubscribe(); } catch (e) {}
+    _firestoreUnsubscribe = null;
+  }
+
   // 1. Subscribe to real-time updates from Firebase Cloud Firestore
-  window.FirebaseDb.subscribeToAppState((cloudState) => {
+  _firestoreUnsubscribe = window.FirebaseDb.subscribeToAppState((cloudState) => {
     if (cloudState) {
       applyCloudState(cloudState);
     }
@@ -6295,11 +6313,14 @@ function applyCloudState(cloudState) {
   }
 
   // If local state had newly created items that the incoming cloud snapshot was missing,
-  // immediately push them back to cloud so next snapshot contains the full truth.
-  if (hasLocalNewAdditions) {
-    console.log("☁️ [applyCloudState] Local additions detected — immediately re-syncing to cloud.");
+  // push them back to cloud once (guarded against ping-pong loops).
+  const nowTs = Date.now();
+  if (hasLocalNewAdditions && !window._isReSyncingCloud && (nowTs - (window._lastCloudReSyncAt || 0) > 10000)) {
+    window._isReSyncingCloud = true;
+    window._lastCloudReSyncAt = nowTs;
+    console.log("☁️ [applyCloudState] Local additions detected — re-syncing to cloud.");
     saveState(true); // immediate Firestore write
-    return; // saveState(true) already updates localStorage, no need to proceed
+    setTimeout(() => { window._isReSyncingCloud = false; }, 2000);
   }
 
   // Update local storage cache

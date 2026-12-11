@@ -68,7 +68,8 @@ async def get_current_user(creds: Optional[HTTPAuthorizationCredentials] = Depen
             # Resolve role from claims or database if not directly in token
             if "role" not in decoded_token:
                 try:
-                    from app.db.mongo import db
+                    from app.db.mongo import get_db
+                    db = await get_db()
                     user_doc = await db["users"].find_one({
                         "$or": [
                             {"firebase_uid": decoded_token.get("uid")},
@@ -83,6 +84,11 @@ async def get_current_user(creds: Optional[HTTPAuthorizationCredentials] = Depen
                     pass
             
             if "role" not in decoded_token:
+                if not settings.DEV_MODE:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="User is not registered in the system."
+                    )
                 decoded_token["role"] = "teacher"
                 
             return decoded_token

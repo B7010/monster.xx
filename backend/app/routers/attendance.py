@@ -19,7 +19,7 @@ COLLEGE_TZ = zoneinfo.ZoneInfo(settings.COLLEGE_TIMEZONE)
 router = APIRouter(prefix="/attendance", tags=["Attendance & Live Sessions"])
 
 @router.get("/live", response_model=List[LiveSessionResponse])
-async def get_live_sessions(department: Optional[str] = "Information Technology", db = Depends(get_db)):
+async def get_live_sessions(department: Optional[str] = "Information Technology", db = Depends(get_db), current_user = Depends(get_current_user)):
     query = {}
     if department:
         query["department"] = department
@@ -62,8 +62,18 @@ async def teacher_check_in(payload: CheckInRequest, db = Depends(get_db), curren
 
     now_ts = datetime.datetime.now(datetime.timezone.utc).timestamp()
 
-    # 0d. Timestamp Freshness Guard (<= 60s)
-    if payload.timestamp is not None:
+    # 0d. Timestamp Freshness Guard (<= 60s; required in production)
+    if payload.timestamp is None:
+        if not settings.DEV_MODE:
+            return CheckInResponse(
+                success=False,
+                status="REJECTED",
+                gps_verified=False,
+                distance_meters=9999.0,
+                room_code=payload.room_code,
+                message="GPS timestamp is required in production mode. Live GPS fix required."
+            )
+    else:
         ts = payload.timestamp / 1000.0 if payload.timestamp > 1e11 else payload.timestamp
         if abs(now_ts - ts) > 60.0:
             return CheckInResponse(
@@ -91,7 +101,7 @@ async def teacher_check_in(payload: CheckInRequest, db = Depends(get_db), curren
                 prev_checkin["latitude"], prev_checkin["longitude"]
             )
             speed_kmh = (dist_m / 1000.0) / (time_diff_sec / 3600.0)
-            if speed_kmh > 120.0:
+            if dist_m > 500.0 and speed_kmh > 120.0:
                 return CheckInResponse(
                     success=False,
                     status="REJECTED",
@@ -101,8 +111,12 @@ async def teacher_check_in(payload: CheckInRequest, db = Depends(get_db), curren
                     message=f"Impossible velocity detected ({speed_kmh:.1f} km/h across {dist_m:.1f}m in {time_diff_sec:.0f}s). Location teleportation prevented."
                 )
 
-    # 1. Lookup classroom GPS coordinates safely
-    room = await db["rooms"].find_one({"room_code": payload.room_code.upper()})
+    # 1. Lookup classroom GPS coordinates safely (case-insensitive so 'Lab 1'/'Lab 2' match)
+    room = await db["rooms"].find_one({"room_code": payload.room_code})
+    if not room:
+        all_rooms = await db["rooms"].find().to_list(200)
+        target_code = payload.room_code.strip().lower()
+        room = next((r for r in all_rooms if r.get("room_code", "").strip().lower() == target_code), None)
     room_lat = (room.get("latitude") if room else None) or settings.DEFAULT_LATITUDE
     room_lon = (room.get("longitude") if room else None) or settings.DEFAULT_LONGITUDE
     max_radius = (room.get("geo_radius_meters") if room else None) or settings.DEFAULT_CHECKIN_RADIUS_METERS
@@ -270,7 +284,8 @@ async def get_weekly_topics(
     week_key: Optional[str] = None,
     class_name: Optional[str] = None,
     department: Optional[str] = None,
-    db = Depends(get_db)
+    db = Depends(get_db),
+    current_user = Depends(get_current_user)
 ):
     query = {}
     if week_key:
@@ -286,13 +301,22 @@ async def get_weekly_topics(
 @router.delete("/topics/{week_key}")
 async def delete_week_topics(
     week_key: str,
+    department: Optional[str] = None,
     db = Depends(get_db),
     current_user = Depends(require_role(["admin", "hod"]))
 ):
-    result = await db["topics"].delete_many({"week_key": week_key})
-    await ws_manager.broadcast_to_room("Information Technology", {
+    user_dept = current_user.get("department")
+    target_dept = department or (user_dept if user_dept and user_dept.lower() != "all" else "Information Technology")
+    query = {"week_key": week_key}
+    if target_dept and target_dept.lower() != "all":
+        query["department"] = target_dept
+    broadcast_room = target_dept if (target_dept and target_dept.lower() != "all") else "Information Technology"
+
+    result = await db["topics"].delete_many(query)
+    await ws_manager.broadcast_to_room(broadcast_room, {
         "type": "TOPIC_DELETED",
         "week_key": week_key,
+        "department": broadcast_room,
         "deleted_count": result.deleted_count
     })
     return {
@@ -309,8 +333,8 @@ async def report_on_duty(payload: DutyReportRequest, db = Depends(get_db), curre
     reported_at = payload.reported_at or now.strftime("%I:%M %p")
 
     # Duty reporting rules:
-    # Operating college start: 09:00 AM (540 mins)
-    # If turned ON after 09:00 AM, teacher is marked LATE COMER
+    # Operating college start: 09:00 AM (540 mins), 5-min grace period -> 09:05 AM (545 mins)
+    # If turned ON after 09:05 AM, teacher is marked LATE COMER
     # If turned ON after 09:50 AM (Period 1 end), first period was missed
     # Afternoon cutoff: 12:00 PM (720 mins). Cannot report ON_DUTY in the afternoon.
     if payload.status == "ON_DUTY" and cur_mins >= 720:
@@ -321,13 +345,14 @@ async def report_on_duty(payload: DutyReportRequest, db = Depends(get_db), curre
 
     is_late_comer = payload.is_late_comer if payload.is_late_comer is not None else False
     first_period_missed = payload.first_period_missed if payload.first_period_missed is not None else False
-    if payload.status == "ON_DUTY" and cur_mins > 540:
+    if payload.status == "ON_DUTY" and cur_mins > 545:
         is_late_comer = True
         if cur_mins > 590:
             first_period_missed = True
 
-    teacher_name = payload.teacher_name or current_user.get("name", "Faculty Member")
-    teacher_email = payload.teacher_email or current_user.get("email", "")
+    is_privileged = (current_user.get("role") or "").lower() in ("admin", "hod")
+    teacher_name = (payload.teacher_name if is_privileged and payload.teacher_name else current_user.get("name")) or "Faculty Member"
+    teacher_email = (payload.teacher_email if is_privileged and payload.teacher_email else current_user.get("email")) or ""
     department = payload.department or current_user.get("department", "Information Technology")
 
     doc = {
@@ -386,7 +411,7 @@ async def report_on_duty(payload: DutyReportRequest, db = Depends(get_db), curre
     )
 
 @router.get("/duty-report", response_model=List[DutyReportResponse])
-async def get_duty_reports(date: Optional[str] = None, department: Optional[str] = None, db = Depends(get_db)):
+async def get_duty_reports(date: Optional[str] = None, department: Optional[str] = None, db = Depends(get_db), current_user = Depends(get_current_user)):
     query = {}
     if date:
         query["date"] = date

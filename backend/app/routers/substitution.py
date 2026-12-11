@@ -1,7 +1,7 @@
 ﻿from fastapi import APIRouter, Depends, HTTPException
 from typing import List, Optional
 from pydantic import BaseModel
-from app.core.security import require_role
+from app.core.security import require_role, get_current_user
 from app.db.mongo import get_db
 from app.services.substitution_finder import find_available_substitutes
 from app.core.websocket_manager import ws_manager
@@ -15,7 +15,7 @@ class AssignSubstituteRequest(BaseModel):
     department: str = "Information Technology"
 
 @router.get("/find")
-async def get_available_substitutes(time: str = "10:00 - 11:00", department: str = "Information Technology", db = Depends(get_db)):
+async def get_available_substitutes(time: str = "10:00 - 11:00", department: str = "Information Technology", db = Depends(get_db), current_user = Depends(get_current_user)):
     teachers = await db["teachers"].find({"department": department}).to_list(100)
     sessions = await db["live_sessions"].find({"department": department}).to_list(100)
     return find_available_substitutes(all_teachers=teachers, active_sessions=sessions, target_time=time)

@@ -6,6 +6,13 @@ from app.core.config import settings
 
 logger = logging.getLogger("db")
 
+def _safe_sort_key(val: Any):
+    if val is None:
+        return (0, "")
+    if isinstance(val, (int, float)):
+        return (1, float(val))
+    return (2, str(val))
+
 class MockCollection:
     def __init__(self, name: str):
         self.name = name
@@ -15,7 +22,7 @@ class MockCollection:
         items_to_search = self._data
         if sort and isinstance(sort, (list, tuple)) and len(sort) > 0:
             sort_key, sort_dir = sort[0]
-            items_to_search = sorted(self._data, key=lambda x: x.get(sort_key, 0), reverse=(sort_dir == -1))
+            items_to_search = sorted(self._data, key=lambda x: _safe_sort_key(x.get(sort_key)), reverse=(sort_dir == -1))
         for item in items_to_search:
             match = True
             for k, v in query.items():
@@ -46,6 +53,11 @@ class MockCollection:
             def __init__(self, items):
                 self._items = items
             def sort(self, key, direction=1):
+                if isinstance(key, list):
+                    for sort_key, sort_dir in reversed(key):
+                        self._items.sort(key=lambda x: _safe_sort_key(x.get(sort_key)), reverse=(sort_dir == -1))
+                else:
+                    self._items.sort(key=lambda x: _safe_sort_key(x.get(key)), reverse=(direction == -1))
                 return self
             async def to_list(self, length: Optional[int] = None):
                 return self._items[:length] if length else self._items
@@ -92,6 +104,27 @@ class MockCollection:
                 return Result()
         class Result:
             deleted_count = 0
+        return Result()
+
+    async def delete_many(self, query: Optional[Dict[str, Any]] = None):
+        q = query or {}
+        remaining = []
+        deleted = 0
+        for item in self._data:
+            match = True
+            for k, v in q.items():
+                if k == "$or":
+                    match = any(all(item.get(qk) == qv for qk, qv in cond.items()) for cond in v)
+                elif item.get(k) != v:
+                    match = False
+                    break
+            if match:
+                deleted += 1
+            else:
+                remaining.append(item)
+        self._data = remaining
+        class Result:
+            deleted_count = deleted
         return Result()
 
     async def create_index(self, *args, **kwargs):
