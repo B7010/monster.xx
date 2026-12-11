@@ -34,36 +34,36 @@
   <div id="toast-container" class="fixed top-20 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
   <!-- TOP HEADER -->
-  <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs px-4 sm:px-6 py-2.5">
-    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+  <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs px-3 sm:px-6 py-2">
+    <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
       <!-- App Brand -->
-      <div class="flex items-center gap-3">
-        <img src="frontend/icons/icon-192x192.png" alt="FOLIO" class="w-10 h-10 rounded-xl object-contain border border-slate-200 shadow-sm bg-white p-1">
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+        <img src="frontend/icons/icon-192x192.png" alt="FOLIO" class="w-8 h-8 sm:w-10 sm:h-10 rounded-xl object-contain border border-slate-200 shadow-sm bg-white p-1">
         <div>
-          <div class="flex items-center gap-2">
-            <span class="font-black text-xl tracking-tight text-slate-900">FOLIO</span>
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">Campus OS</span>
+          <div class="flex items-center gap-1.5 sm:gap-2">
+            <span class="font-black text-lg sm:text-xl tracking-tight text-slate-900">FOLIO</span>
+            <span class="hidden sm:inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">Campus OS</span>
           </div>
-          <p class="text-[11px] text-slate-500 font-medium hidden sm:block">Automated Timetable & Live Class Monitoring</p>
+          <p class="text-[11px] text-slate-500 font-medium hidden xl:block">Automated Timetable & Live Class Monitoring</p>
         </div>
       </div>
 
       <!-- Center: Role Switcher (ONLY Visible for Master Admin) -->
-      <div id="header-role-switcher" class="hidden flex items-center p-1 bg-slate-100 rounded-2xl border border-slate-200/80">
-        <button onclick="setRole('admin')" data-role="admin" class="role-pill-btn flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition-all">
+      <div id="header-role-switcher" class="hidden flex items-center p-1 bg-slate-100 rounded-2xl border border-slate-200/80 shrink-0">
+        <button onclick="setRole('admin')" data-role="admin" class="role-pill-btn flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition-all whitespace-nowrap">
           <span>Admin</span>
         </button>
-        <button onclick="setRole('hod')" data-role="hod" class="role-pill-btn flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold shadow-sm bg-indigo-600 text-white transition-all">
+        <button onclick="setRole('hod')" data-role="hod" class="role-pill-btn flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm bg-indigo-600 text-white transition-all whitespace-nowrap">
           <span>HOD</span>
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse-dot"></span>
         </button>
-        <button onclick="setRole('teacher')" data-role="teacher" class="role-pill-btn flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition-all">
+        <button onclick="setRole('teacher')" data-role="teacher" class="role-pill-btn flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition-all whitespace-nowrap">
           <span>Staff</span>
         </button>
       </div>
 
       <!-- Right Controls: Profile & Sign Out -->
-      <div class="flex items-center gap-1.5 sm:gap-3">
+      <div class="flex items-center gap-1 sm:gap-2 shrink-0">
 
         <!-- PWA / APK Install App Button -->
         <button id="btn-install-pwa" onclick="openInstallModal()" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-sm transition transform active:scale-95 cursor-pointer">
@@ -118,8 +118,8 @@
           </div>
         </div>
 
-        <!-- Reset Button -->
-        <button onclick="resetAllData()" title="Reset All Demo Data" class="p-1.5 sm:p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition cursor-pointer">
+        <!-- Refresh Live Data Button -->
+        <button onclick="refreshLiveData()" title="Refresh Live Data" aria-label="Refresh Live Data" class="p-1.5 sm:p-2 text-slate-500 hover:text-indigo-600 hover:bg-slate-100 rounded-xl transition cursor-pointer">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
           </svg>
@@ -129,7 +129,7 @@
   </header>
 
   <!-- MAIN CONTAINER -->
-  <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6">
+  <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 pb-20 md:pb-6">
 
     <!-- ========================================================================= -->
     <!-- 0. LOGIN SECTION (AUTHENTICATION WITH GMAIL & PASSWORD) -->
@@ -228,7 +228,7 @@
                   <span class="text-[11px] text-slate-500 block">Master Timetable & Campus Control</span>
                 </div>
               </div>
-              <button onclick="closeAdminDrawer()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition">
+              <button onclick="closeAdminDrawer()" aria-label="Close" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
               </button>
             </div>
@@ -557,6 +557,21 @@
                 <div id="admin-kpi-version" class="text-2xl font-extrabold text-indigo-700 mt-1">--</div>
                 <div id="admin-kpi-term" class="text-xs text-slate-500 mt-1">No active schedule</div>
               </div>
+            </div>
+
+            <!-- Admin Setup Checklist -->
+            <div id="admin-setup-checklist" class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="font-bold text-slate-900 text-sm">Campus Setup Checklist</h3>
+                  <p class="text-xs text-slate-500">Complete these steps to launch live timetable & attendance monitoring</p>
+                </div>
+                <span id="admin-checklist-pct" class="px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700">0/6 Complete</span>
+              </div>
+              <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                <div id="admin-checklist-bar" class="bg-indigo-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+              </div>
+              <div id="admin-checklist-items" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs"></div>
             </div>
 
             <!-- Active Timetable Versions Table -->
@@ -962,22 +977,45 @@
           </div>
 
           <div id="admin-tab-settings" class="admin-tab-pane hidden space-y-4">
-            <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
-              <h3 class="font-bold text-slate-900 text-base mb-3">Campus Calendar & Term Configuration</h3>
-              <div class="space-y-3 max-w-md text-xs">
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4">
+              <div>
+                <h3 class="font-bold text-slate-900 text-base">Campus Calendar & Academic Rules</h3>
+                <p class="text-xs text-slate-500">Configure term schedule, working days, duty reporting cutoff, and skill slots</p>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl text-xs">
                 <div>
                   <label class="font-bold text-slate-700 block mb-1">Academic Term Name</label>
-                  <input type="text" value="Odd Semester 2026 - 2027" class="w-full border border-slate-200 rounded-lg p-2">
+                  <input id="setting-term-name" type="text" value="Odd Semester 2026 - 2027" class="w-full border border-slate-200 rounded-lg p-2">
                 </div>
                 <div>
                   <label class="font-bold text-slate-700 block mb-1">Working Days per Week</label>
-                  <select class="w-full border border-slate-200 rounded-lg p-2">
-                    <option selected>Monday through Saturday (6 Days)</option>
-                    <option>Monday through Friday (5 Days)</option>
+                  <select id="setting-working-days" class="w-full border border-slate-200 rounded-lg p-2">
+                    <option value="6">Monday through Saturday (6 Days)</option>
+                    <option value="5" selected>Monday through Friday (5 Days)</option>
                   </select>
                 </div>
-                <button onclick="showToast('Settings saved successfully', 'success')" class="px-4 py-2 bg-indigo-600 text-white font-bold rounded-lg mt-2">Save Settings</button>
+                <div>
+                  <label class="font-bold text-slate-700 block mb-1">Faculty On-Duty Cutoff Time</label>
+                  <input id="setting-duty-cutoff" type="time" value="12:00" class="w-full border border-slate-200 rounded-lg p-2">
+                </div>
+                <div>
+                  <label class="font-bold text-slate-700 block mb-1">First Period Start Time</label>
+                  <input id="setting-period-start" type="time" value="09:00" class="w-full border border-slate-200 rounded-lg p-2">
+                </div>
               </div>
+              <label class="flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input id="setting-naan-mudhalvan" type="checkbox" checked class="rounded text-indigo-600">
+                <span>Enable Naan Mudhalvan Skill Slots (Monday Periods 1–4)</span>
+              </label>
+              <button onclick="saveAdminSettings()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition cursor-pointer">Save Academic Rules</button>
+            </div>
+
+            <div class="bg-rose-50/60 rounded-2xl border border-rose-200 p-5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h4 class="font-bold text-rose-900 text-sm">Purge / Reset Demo Data</h4>
+                <p class="text-xs text-rose-700">Clear local cached demo state and restore default administrator state.</p>
+              </div>
+              <button onclick="resetAllData()" class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl transition cursor-pointer">Purge Test Data</button>
             </div>
           </div>
 
@@ -1009,7 +1047,7 @@
                   <span class="text-[11px] text-slate-500 block">Live Monitoring & Department Desk</span>
                 </div>
               </div>
-              <button onclick="closeHodDrawer()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition">
+              <button onclick="closeHodDrawer()" aria-label="Close" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
               </button>
             </div>
@@ -1115,9 +1153,6 @@
             <span class="text-[11px] text-slate-500">Tap ☰ to access department desk</span>
           </div>
         </div>
-        <button onclick="openModal('modal-hod-add-teacher')" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition flex items-center gap-1.5">
-          <span>+ Add Staff</span>
-        </button>
       </div>
 
       <div class="flex flex-col lg:flex-row gap-6 items-start">
@@ -1203,11 +1238,11 @@
             <!-- Department Header Banner -->
             <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
               <div>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                   <h2 class="text-xl font-bold text-slate-900">HOD Live Control Desk</h2>
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse-dot"></span>
-                    Live Feeds Connected
+                  <span id="hod-live-feed-pill" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap shrink-0">
+                    <span id="hod-live-feed-dot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse-dot"></span>
+                    <span id="hod-live-feed-text">Firestore Live</span>
                   </span>
                 </div>
                 <p class="text-xs text-slate-500 mt-1">Information Technology Department • Term Odd 2026-27</p>
@@ -1609,7 +1644,7 @@
                   <span id="teacher-drawer-name" class="text-[11px] text-slate-500 block">Staff Member</span>
                 </div>
               </div>
-              <button onclick="closeTeacherDrawer()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition">
+              <button onclick="closeTeacherDrawer()" aria-label="Close" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
               </button>
             </div>
@@ -1704,7 +1739,6 @@
             <div>
               <h3 id="teacher-sidebar-name" class="font-bold text-sm leading-tight">Staff Member</h3>
               <p id="teacher-sidebar-dept" class="text-[11px] text-indigo-200">Department of Technology</p>
-              <span id="teacher-sidebar-id" class="text-[10px] text-emerald-400 font-mono">ID: #STAFF</span>
             </div>
           </div>
 
@@ -1723,7 +1757,7 @@
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                 <span>Today's Classes</span>
               </span>
-              <span class="text-xs bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-bold">4</span>
+              <span id="teacher-sidebar-classes-badge" class="text-xs bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-bold">0</span>
             </a>
             <a href="javascript:void(0)" onclick="switchTeacherTab('timetable')" data-teacher-tab="timetable" class="teacher-sidebar-link flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-600 hover:bg-slate-50 transition">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
@@ -1794,7 +1828,7 @@
                       <input type="checkbox" id="teacher-duty-toggle" class="hidden" onchange="handleTeacherDutyToggle(this.checked)">
                     </div>
                   </div>
-                  <div id="teacher-duty-timestamp-box" class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400 hidden">
+                  <div id="teacher-duty-timestamp-box" class="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 hidden">
                     <span id="teacher-duty-time-text" class="font-mono">Logged at: --</span>
                     <span id="teacher-duty-lateness-tag" class="font-bold text-slate-600">On Time</span>
                   </div>
@@ -2031,7 +2065,7 @@
           <!-- TAB 5: HISTORY & ATTENDANCE LOGS -->
           <div id="teacher-tab-history" class="teacher-tab-pane hidden space-y-4">
             <div class="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs space-y-4">
-              <h3 class="font-bold text-slate-900 text-lg">Check-In Audit & Attendance Logs</h3>
+              <h3 class="font-bold text-slate-900 text-lg">Attendance Logs</h3>
               <div id="teacher-attendance-logs-list" class="space-y-2">
                 <div class="p-6 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs text-slate-400">
                   No check-in logs recorded yet.
@@ -2071,6 +2105,31 @@
     </section>
 
   </main>
+
+  <!-- MOBILE STICKY BOTTOM TAB BAR (<768px) -->
+  <nav id="mobile-bottom-nav" class="hidden md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-lg px-2 py-1.5">
+    <div id="mobile-nav-admin" class="hidden grid grid-cols-5 gap-1 text-[10px] font-bold text-slate-600">
+      <button onclick="switchAdminTab('dashboard')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>🏠</span><span>Home</span></button>
+      <button onclick="switchAdminTab('hods')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>👔</span><span>HODs</span></button>
+      <button onclick="switchAdminTab('teachers')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>👩‍🏫</span><span>Staff</span></button>
+      <button onclick="switchAdminTab('generate-timetable')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>⚡</span><span>Generate</span></button>
+      <button onclick="switchAdminTab('settings')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>⚙️</span><span>Settings</span></button>
+    </div>
+    <div id="mobile-nav-hod" class="hidden grid grid-cols-5 gap-1 text-[10px] font-bold text-slate-600">
+      <button onclick="switchHodTab('dashboard')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>📊</span><span>Live</span></button>
+      <button onclick="switchHodTab('todays-timetable')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>📅</span><span>Today</span></button>
+      <button onclick="switchHodTab('vacant-classes')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>🔴</span><span>Vacant</span></button>
+      <button onclick="switchHodTab('topic-tracker')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>📝</span><span>Topics</span></button>
+      <button onclick="switchHodTab('leaves')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>✉️</span><span>Leaves</span></button>
+    </div>
+    <div id="mobile-nav-teacher" class="hidden grid grid-cols-5 gap-1 text-[10px] font-bold text-slate-600">
+      <button onclick="switchTeacherTab('dashboard')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>🏠</span><span>Home</span></button>
+      <button onclick="switchTeacherTab('classes')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>📚</span><span>Classes</span></button>
+      <button onclick="switchTeacherTab('timetable')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>📅</span><span>Schedule</span></button>
+      <button onclick="switchTeacherTab('history')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>🕒</span><span>Logs</span></button>
+      <button onclick="switchTeacherTab('leaves')" class="flex flex-col items-center py-1 rounded-xl hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer"><span>📝</span><span>Leaves</span></button>
+    </div>
+  </nav>
 
   <!-- ========================================================================= -->
   <!-- MODALS -->
@@ -2116,7 +2175,7 @@
           <h3 class="text-lg font-bold text-slate-900">Add Administrator</h3>
           <p class="text-xs text-slate-500">Create an additional admin account with full portal control</p>
         </div>
-        <button onclick="closeModal('modal-add-admin')" class="text-slate-400 hover:text-slate-600 p-1">
+        <button onclick="closeModal('modal-add-admin')" aria-label="Close" class="text-slate-400 hover:text-slate-600 p-1">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
@@ -2160,7 +2219,7 @@
           <h3 class="text-lg font-bold text-slate-900">Add Department HOD</h3>
           <p class="text-xs text-slate-500">Set their login Gmail & access password</p>
         </div>
-        <button onclick="closeModal('modal-add-hod')" class="text-slate-400 hover:text-slate-600 p-1">
+        <button onclick="closeModal('modal-add-hod')" aria-label="Close" class="text-slate-400 hover:text-slate-600 p-1">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
@@ -2235,7 +2294,7 @@
           <h3 class="text-lg font-bold text-slate-900">Add Faculty Staff</h3>
           <p class="text-xs text-slate-500">HOD sets Gmail & Password for staff PWA check-in</p>
         </div>
-        <button onclick="closeModal('modal-hod-add-teacher')" class="text-slate-400 hover:text-slate-600 p-1">
+        <button onclick="closeModal('modal-hod-add-teacher')" aria-label="Close" class="text-slate-400 hover:text-slate-600 p-1">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
@@ -2316,7 +2375,7 @@
           <h3 class="text-lg font-bold text-slate-900">Request Leave of Absence</h3>
           <p class="text-xs text-slate-500">Notify HOD to arrange class substitutions</p>
         </div>
-        <button onclick="closeModal('modal-teacher-leave')" class="text-slate-400 hover:text-slate-600 p-1">
+        <button onclick="closeModal('modal-teacher-leave')" aria-label="Close" class="text-slate-400 hover:text-slate-600 p-1">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
@@ -2391,7 +2450,7 @@
           <h3 class="text-lg font-bold text-slate-900">Add Course Subject</h3>
           <p class="text-xs text-slate-500">Register new subject for timetable allocation</p>
         </div>
-        <button onclick="closeModal('modal-add-subject')" class="text-slate-400 hover:text-slate-600 p-1">
+        <button onclick="closeModal('modal-add-subject')" aria-label="Close" class="text-slate-400 hover:text-slate-600 p-1">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
@@ -2463,7 +2522,7 @@
           <h3 class="text-lg font-bold text-slate-900">Add Classroom / Lab (With GPS)</h3>
           <p class="text-xs text-slate-500">Configure coordinates for free GPS staff check-in verification</p>
         </div>
-        <button onclick="closeModal('modal-add-room')" class="text-slate-400 hover:text-slate-600 p-1">
+        <button onclick="closeModal('modal-add-room')" aria-label="Close" class="text-slate-400 hover:text-slate-600 p-1">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
@@ -2534,7 +2593,7 @@
         <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
           <span>🎓 Add Class & Student Batch</span>
         </h3>
-        <button onclick="closeModal('modal-add-batch')" class="text-slate-400 hover:text-slate-600 text-xl font-bold">✕</button>
+        <button onclick="closeModal('modal-add-batch')" aria-label="Close" class="text-slate-400 hover:text-slate-600 text-xl font-bold">✕</button>
       </div>
 
       <form id="form-add-batch" onsubmit="handleAdminAddBatch(event)" class="space-y-3.5 pt-3 text-xs">
@@ -2600,7 +2659,7 @@
           </h3>
           <p class="text-[11px] text-slate-500">Add or override a specific slot in the 7-period master schedule</p>
         </div>
-        <button onclick="closeModal('modal-manual-timetable')" class="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer">✕</button>
+        <button onclick="closeModal('modal-manual-timetable')" aria-label="Close" class="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer">✕</button>
       </div>
 
       <form id="form-manual-timetable" onsubmit="handleManualTimetableSubmit(event)" class="space-y-3.5 pt-3 text-xs">
@@ -2678,7 +2737,7 @@
           </h3>
           <p class="text-[11px] text-slate-500">Map which faculty teaches which subject & classes with weekly quota</p>
         </div>
-        <button onclick="closeModal('modal-add-subject-mapping')" class="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer">✕</button>
+        <button onclick="closeModal('modal-add-subject-mapping')" aria-label="Close" class="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer">✕</button>
       </div>
 
       <form id="form-add-subject-mapping" onsubmit="handleAddSubjectMapping(event)" class="space-y-3.5 pt-3 text-xs">
@@ -2777,11 +2836,11 @@
   </div>
 
   <!-- Modular Clients: Firebase, API, WebSockets & Geolocation -->
-  <script type="module" src="frontend/js/firebase.js?v=20261211_v37"></script>
-  <script src="frontend/js/api.js?v=20261211_v37"></script>
-  <script src="frontend/js/websocket.js?v=20261211_v37"></script>
-  <script src="frontend/js/geolocation.js?v=20261211_v37"></script>
-  <script src="app.js?v=20261211_v37"></script>
+  <script type="module" src="frontend/js/firebase.js?v=20261211_v38"></script>
+  <script src="frontend/js/api.js?v=20261211_v38"></script>
+  <script src="frontend/js/websocket.js?v=20261211_v38"></script>
+  <script src="frontend/js/geolocation.js?v=20261211_v38"></script>
+  <script src="app.js?v=20261211_v38"></script>
 
   <!-- Modal: FOLIO App Install & APK Download -->
   <div id="modal-folio-install" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
@@ -2796,7 +2855,7 @@
             <p class="text-xs text-slate-500 font-medium">Campus Timetable & Faculty Portal</p>
           </div>
         </div>
-        <button onclick="closeModal('modal-folio-install')" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center transition cursor-pointer text-sm font-bold">✕</button>
+        <button onclick="closeModal('modal-folio-install')" aria-label="Close" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center transition cursor-pointer text-sm font-bold">✕</button>
       </div>
 
       <div class="p-6 pt-4 space-y-5 overflow-y-auto">

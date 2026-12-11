@@ -8,6 +8,7 @@ from app.core.config import settings
 
 logger = logging.getLogger("security")
 security_scheme = HTTPBearer(auto_error=False)
+ADMIN_EMAILS = {"canvaonly322@gmail.com", "balaselvaraja94@gmail.com"}
 
 firebase_initialized = False
 firebase_has_credentials = False
@@ -124,22 +125,52 @@ async def get_current_user(creds: Optional[HTTPAuthorizationCredentials] = Depen
             )
 
         # Resolve role from claims or database if not directly in token
+        user_email = (decoded_token.get("email") or "").strip().lower()
+        user_uid = decoded_token.get("uid") or decoded_token.get("user_id") or decoded_token.get("sub")
+        if user_uid and "uid" not in decoded_token:
+            decoded_token["uid"] = user_uid
+
         if "role" not in decoded_token:
             try:
                 from app.db.mongo import get_db
                 db = await get_db()
-                user_doc = await db["users"].find_one({
-                    "$or": [
-                        {"firebase_uid": decoded_token.get("uid")},
-                        {"email": (decoded_token.get("email") or "").lower()}
-                    ]
-                })
+                or_clauses = []
+                if user_uid:
+                    or_clauses.append({"firebase_uid": user_uid})
+                if user_email:
+                    or_clauses.append({"email": user_email})
+                    or_clauses.append({"email": decoded_token.get("email")})
+                user_doc = await db["users"].find_one({"$or": or_clauses}) if or_clauses else None
+                if not user_doc and user_email:
+                    # Case-insensitive fallback if stored with mixed case
+                    all_users = await db["users"].find().to_list(200)
+                    user_doc = next((u for u in all_users if (u.get("email") or "").strip().lower() == user_email), None)
                 if user_doc:
                     decoded_token["role"] = user_doc.get("role", "teacher")
                     decoded_token["department"] = user_doc.get("department", "Information Technology")
                     decoded_token["name"] = user_doc.get("name", decoded_token.get("name", "User"))
-            except Exception:
-                pass
+            except Exception as db_err:
+                logger.warning(f"User role lookup failed for {user_email or user_uid}: {db_err}")
+
+        if "role" not in decoded_token and user_email in ADMIN_EMAILS:
+            decoded_token["role"] = "admin"
+            decoded_token["department"] = decoded_token.get("department") or "Central Administration"
+            decoded_token["name"] = decoded_token.get("name") or "Administrator"
+            try:
+                from app.db.mongo import get_db
+                db = await get_db()
+                existing_admin = await db["users"].find_one({"email": user_email})
+                if not existing_admin:
+                    await db["users"].insert_one({
+                        "email": user_email,
+                        "name": decoded_token["name"],
+                        "role": "admin",
+                        "department": decoded_token["department"],
+                        "firebase_uid": user_uid,
+                        "is_active": True
+                    })
+            except Exception as prov_err:
+                logger.warning(f"Owner admin auto-provision note for {user_email}: {prov_err}")
 
         if "role" not in decoded_token:
             if not settings.DEV_MODE:

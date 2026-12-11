@@ -794,6 +794,8 @@ function updateAuthUI() {
     
     if (roleSwitcher) roleSwitcher.classList.add('hidden');
     if (userProfileBar) userProfileBar.classList.add('hidden');
+    const mobileBottomNav = document.getElementById('mobile-bottom-nav');
+    if (mobileBottomNav) mobileBottomNav.classList.add('hidden');
     renderQuickLoginButtons();
     return;
   }
@@ -1036,11 +1038,46 @@ async function syncWithBackend() {
 
     saveState();
     renderActiveViews();
+    updateLiveFeedStatus('connected');
     console.log('⚡ [Backend Sync] Successfully updated state from FastAPI backend');
   } catch (err) {
-    console.warn('Backend sync offline/fallback mode (using localStorage):', err.message);
+    const msg = (err && err.message) ? err.message : '';
+    if (msg.includes('401') || msg.includes('403') || msg.toLowerCase().includes('not registered') || msg.toLowerCase().includes('authenticated')) {
+      updateLiveFeedStatus('auth_needed');
+    } else if (!navigator.onLine) {
+      updateLiveFeedStatus('offline');
+    } else {
+      updateLiveFeedStatus('firestore');
+    }
+    console.warn('Backend sync offline/fallback mode (using localStorage):', msg);
   }
 }
+
+function updateLiveFeedStatus(status) {
+  const pill = document.getElementById('hod-live-feed-pill');
+  const dot = document.getElementById('hod-live-feed-dot');
+  const text = document.getElementById('hod-live-feed-text');
+  if (!pill || !dot || !text) return;
+
+  if (status === 'connected') {
+    pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap shrink-0';
+    dot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse-dot';
+    text.textContent = 'Live Feeds Connected';
+  } else if (status === 'auth_needed') {
+    pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap shrink-0';
+    dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+    text.textContent = 'Backend Auth Needed';
+  } else if (status === 'offline') {
+    pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200 whitespace-nowrap shrink-0';
+    dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+    text.textContent = 'Offline';
+  } else {
+    pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800 border border-indigo-200 whitespace-nowrap shrink-0';
+    dot.className = 'w-2 h-2 rounded-full bg-indigo-500 animate-pulse-dot';
+    text.textContent = 'Firestore Live';
+  }
+}
+window.updateLiveFeedStatus = updateLiveFeedStatus;
 
 // =========================================================================
 // ROLE SWITCHER & NAVIGATION
@@ -1066,10 +1103,18 @@ function setRole(roleName) {
   buttons.forEach(btn => {
     const isTarget = btn.getAttribute('data-role') === roleName;
     if (isTarget) {
-      btn.className = 'role-pill-btn flex items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold shadow-sm bg-indigo-600 text-white transition-all';
+      btn.className = 'role-pill-btn flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm bg-indigo-600 text-white transition-all whitespace-nowrap';
     } else {
-      btn.className = 'role-pill-btn flex items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-all';
+      btn.className = 'role-pill-btn flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-all whitespace-nowrap';
     }
+  });
+
+  // Update Mobile Bottom Nav visibility for active role
+  const mobileBottomNav = document.getElementById('mobile-bottom-nav');
+  if (mobileBottomNav) mobileBottomNav.classList.remove('hidden');
+  ['admin', 'hod', 'teacher'].forEach(r => {
+    const el = document.getElementById(`mobile-nav-${r}`);
+    if (el) el.classList.toggle('hidden', r !== roleName);
   });
 
   // Switch role section
@@ -2276,8 +2321,64 @@ function renderHodVacantClasses() {
     return;
   }
 
+// Smart Substitute Recommendation Helper (sorted by lowest weekly workload)
+function getSmartSubstituteRecommendations(excludeTeacherName = '', department = '', dayName = '', periodNum = null) {
+  const exLower = (excludeTeacherName || '').toLowerCase().trim();
+  const deptLower = (department || '').toLowerCase().trim();
+  const teachers = deduplicateListByEmail(appState.teachersList || []);
+  const slots = appState.masterTimetableSlots || [];
+
+  const candidates = teachers
+    .filter(t => {
+      const tName = (t.name || '').toLowerCase().trim();
+      if (!tName || (exLower && (tName === exLower || tName.includes(exLower) || exLower.includes(tName)))) return false;
+      if (t.status === 'On Leave') return false;
+      if (deptLower && deptLower !== 'all') {
+        const tDept = (t.dept || t.department || '').toLowerCase();
+        if (tDept && !tDept.includes(deptLower) && !deptLower.includes(tDept)) return false;
+      }
+      return true;
+    })
+    .map(t => {
+      const tNameLower = (t.name || '').toLowerCase();
+      let weeklyPeriods = 0;
+      let isFreeAtSlot = true;
+      slots.forEach(s => {
+        for (let p = 1; p <= 7; p++) {
+          const val = (s[`p${p}`] || '').toLowerCase();
+          if (val && val.includes(tNameLower)) {
+            weeklyPeriods++;
+            if (dayName && periodNum && s.day === dayName && Number(p) === Number(periodNum)) {
+              isFreeAtSlot = false;
+            }
+          }
+        }
+      });
+      return { name: t.name, weeklyPeriods, isFreeAtSlot, subject: t.subject || '' };
+    })
+    .filter(c => c.isFreeAtSlot)
+    .sort((a, b) => a.weeklyPeriods - b.weeklyPeriods);
+
+  return candidates.slice(0, 3);
+}
+
+function quickAssignSubstitute(classId, teacherName) {
+  activeVacantClassId = classId;
+  confirmSubstituteAssignment(teacherName);
+}
+window.quickAssignSubstitute = quickAssignSubstitute;
+
   // Render active vacant classes
+  const dayNamesArr = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const todayDayStr = dayNamesArr[new Date().getDay()];
   vacantClasses.forEach(item => {
+    const recs = getSmartSubstituteRecommendations(item.teacher, item.department, todayDayStr, item.period);
+    const recsHtml = recs.length > 0
+      ? `<div class="mt-2 flex flex-wrap items-center gap-1.5">
+           <span class="text-[11px] font-bold text-slate-500">Smart Assign:</span>
+           ${recs.map(r => `<button type="button" onclick="quickAssignSubstitute(${item.id}, '${escapeHTML(r.name)}')" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold transition cursor-pointer">⚡ ${escapeHTML(r.name)} (${r.weeklyPeriods}p/wk)</button>`).join('')}
+         </div>`
+      : '';
     const card = document.createElement('div');
     card.className = 'p-4 rounded-xl border border-rose-200 bg-rose-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs';
     card.innerHTML = `
@@ -2288,6 +2389,7 @@ function renderHodVacantClasses() {
         </div>
         <h4 class="font-bold text-slate-900 text-base mt-1">${item.class} • ${item.subject} (${item.room})</h4>
         <p class="text-xs text-slate-600">Primary Faculty: <strong>${item.teacher}</strong> (Leave Pending / Unassigned)</p>
+        ${recsHtml}
       </div>
       <button onclick="openSubstituteModal(${item.id})" class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>
@@ -2768,6 +2870,35 @@ function getTeacherTodaySchedule(teacherName) {
 }
 
 // Teacher Daily On-Duty Master Switch Controller
+function getDutyCutoffInfo() {
+  const cutoffStr = (appState.adminSettings && appState.adminSettings.dutyCutoff) || '12:00';
+  const [hh, mm] = cutoffStr.split(':').map(n => parseInt(n, 10));
+  const mins = (!isNaN(hh) && !isNaN(mm)) ? (hh * 60 + mm) : 720;
+  const h12 = ((hh % 12) || 12);
+  const ampm = hh >= 12 ? 'PM' : 'AM';
+  const label = `${String(h12).padStart(2, '0')}:${String(mm || 0).padStart(2, '0')} ${ampm}`;
+  return { mins, label };
+}
+
+function saveAdminSettings() {
+  const termName = (document.getElementById('setting-term-name')?.value || '').trim() || 'Odd Semester 2026 - 2027';
+  const workingDays = parseInt(document.getElementById('setting-working-days')?.value, 10) || 5;
+  const dutyCutoff = document.getElementById('setting-duty-cutoff')?.value || '12:00';
+  const periodStart = document.getElementById('setting-period-start')?.value || '09:00';
+  const naanMudhalvan = document.getElementById('setting-naan-mudhalvan')?.checked ?? true;
+
+  appState.adminSettings = { termName, workingDays, dutyCutoff, periodStart, naanMudhalvan };
+  const genDaysEl = document.getElementById('gen-working-days');
+  if (genDaysEl) genDaysEl.value = String(workingDays);
+  const nmToggle = document.getElementById('toggle-naan-mudhalvan');
+  if (nmToggle) nmToggle.checked = naanMudhalvan;
+
+  saveState(true);
+  renderActiveViews();
+  showToast('Academic rules & settings saved!', 'success');
+}
+window.saveAdminSettings = saveAdminSettings;
+
 async function handleTeacherDutyToggle(isChecked) {
   const now = new Date();
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
@@ -2776,9 +2907,9 @@ async function handleTeacherDutyToggle(isChecked) {
   const teacherName = appState.currentUser?.name || 'Faculty Member';
   const dept = appState.currentUser?.dept || 'Information Technology';
 
-  // Afternoon cutoff: 12:00 PM (720 mins). Cannot report ON_DUTY in the afternoon.
-  if (isChecked && currentMinutes >= 720) {
-    showToast('⚠️ Duty reporting is closed in the afternoon (after 12:00 PM). Classes remain marked as VACANT.', 'warning');
+  const cutoff = getDutyCutoffInfo();
+  if (isChecked && currentMinutes >= cutoff.mins) {
+    showToast(`⚠️ Duty reporting is closed after ${cutoff.label}. Classes remain marked as VACANT.`, 'warning');
     const dutyToggle = document.getElementById('teacher-duty-toggle');
     if (dutyToggle) dutyToggle.checked = false;
     return;
@@ -2846,14 +2977,14 @@ async function handleTeacherDutyButtonClick() {
 
   const isCurrentlyOn = Boolean(dutyReport && dutyReport.status === 'ON_DUTY');
 
-  // If trying to turn ON in the afternoon (after 12:00 PM / 720 mins)
-  if (!isCurrentlyOn && currentMinutes >= 720) {
-    showToast('⚠️ Duty reporting is closed in the afternoon (after 12:00 PM). Classes remain marked as VACANT.', 'warning');
+  const cutoff = getDutyCutoffInfo();
+  if (!isCurrentlyOn && currentMinutes >= cutoff.mins) {
+    showToast(`⚠️ Duty reporting is closed after ${cutoff.label}. Classes remain marked as VACANT.`, 'warning');
     return;
   }
 
-  // If already ON and in the afternoon, cannot cancel
-  if (isCurrentlyOn && currentMinutes >= 720) {
+  // If already ON and past cutoff, cannot cancel
+  if (isCurrentlyOn && currentMinutes >= cutoff.mins) {
     showToast('🔒 Duty status is locked for the afternoon.', 'info');
     return;
   }
@@ -3012,11 +3143,11 @@ function renderTeacherDashboard() {
   const dutyLatenessTag = document.getElementById('teacher-duty-lateness-tag');
   const dutyIconBox = document.getElementById('teacher-duty-icon-box');
 
-  const isAfternoon = currentMinutes >= 720;
+  const cutoff = getDutyCutoffInfo();
+  const isAfternoon = currentMinutes >= cutoff.mins;
 
   if (dutyToggle) {
     dutyToggle.checked = Boolean(isDutyOn);
-    // Afternoon cutoff: lock reporting toggle in the afternoon (after 12:00 PM)
     dutyToggle.disabled = isAfternoon;
   }
 
@@ -3080,7 +3211,7 @@ function renderTeacherDashboard() {
       }
     } else if (isAfternoon && !isDutyOn) {
       dutyTimestampBox.classList.remove('hidden');
-      dutyTimeText.textContent = 'Duty cutoff passed at 12:00 PM';
+      dutyTimeText.textContent = `Duty cutoff passed at ${cutoff.label}`;
       if (dutyLatenessTag) {
         dutyLatenessTag.textContent = '🔴 Classes marked as VACANT for substitution';
         dutyLatenessTag.className = 'font-bold text-rose-700';
@@ -3247,9 +3378,9 @@ function renderTeacherDashboard() {
     if (focalRoom) focalRoom.textContent = 'Room: --';
     if (focalCap) focalCap.textContent = 'No periods assigned for today';
     if (checkInBtn) {
-      checkInBtn.className = 'w-full py-4 px-6 bg-slate-800 text-slate-400 rounded-2xl font-bold text-sm shadow-sm cursor-not-allowed flex items-center justify-center gap-2';
-      checkInBtn.innerHTML = '<span>NO SCHEDULED CLASS TO CHECK IN</span>';
-      checkInBtn.onclick = null;
+      checkInBtn.className = 'w-full py-4 px-6 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-bold text-sm shadow-sm cursor-pointer flex items-center justify-center gap-2 transition';
+      checkInBtn.innerHTML = '<span>📅 View Weekly Schedule</span>';
+      checkInBtn.onclick = () => switchTeacherTab('timetable');
     }
     if (checkinTimeText) {
       checkinTimeText.textContent = 'Check My Weekly Timetable for your scheduled teaching hours.';
@@ -3282,6 +3413,8 @@ function renderTeacherDashboard() {
   const metricAttendanceSub = document.getElementById('teacher-metric-attendance-sub');
 
   if (metricTodayTotal) metricTodayTotal.textContent = `${todayClasses.length} ${todayClasses.length === 1 ? 'Class' : 'Classes'}`;
+  const sidebarClassesBadge = document.getElementById('teacher-sidebar-classes-badge');
+  if (sidebarClassesBadge) sidebarClassesBadge.textContent = todayClasses.length;
   if (metricTodaySub) metricTodaySub.textContent = `${todayDayName} Schedule`;
   if (metricTodayCompleted) metricTodayCompleted.textContent = `${completedClasses.length} ${completedClasses.length === 1 ? 'Class' : 'Classes'}`;
   if (metricTodayCompletedSub) metricTodayCompletedSub.textContent = completedClasses.length > 0 ? `✓ ${completedClasses[completedClasses.length - 1].subject}` : 'None yet';
@@ -3698,6 +3831,15 @@ function renderTeacherTopicPromptCard(targetClassObj) {
       ? `${targetPeriodName} (${targetTime}) • ${targetSubject} (${targetBatch})`
       : 'No class scheduled for today';
   }
+  if (!targetClass) {
+    if (inputContainer) inputContainer.classList.add('hidden');
+    if (viewContainer) viewContainer.classList.add('hidden');
+    if (statusBadge) {
+      statusBadge.className = 'px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200';
+      statusBadge.textContent = 'No Classes Today';
+    }
+    return;
+  }
 
   const now = new Date();
   const dateStr = now.toLocaleDateString('en-CA');
@@ -3894,14 +4036,12 @@ function renderHodTopicTracker() {
   if (classFilter) {
     const selectedClass = classFilter.value || 'ALL';
     const classSet = new Set();
-    (appState.classroomsList || []).forEach(r => { if (r.name) classSet.add(r.name); if (r.code) classSet.add(r.code); });
-    (appState.batchesList || []).forEach(b => {
+    (appState.studentBatches || []).forEach(b => {
       if (b.name) classSet.add(b.name);
       if (b.class) classSet.add(b.class);
       if (b.code) classSet.add(b.code);
       if (b.section) classSet.add(b.section);
     });
-    (appState.studentBatches || []).forEach(b => { if (b.name) classSet.add(b.name); if (b.code) classSet.add(b.code); });
     topics.forEach(t => { if (t.className) classSet.add(t.className); });
 
     const classesList = Array.from(classSet).sort();
@@ -4222,6 +4362,30 @@ function renderAdminTables() {
   const kpiTerm = document.getElementById('admin-kpi-term');
   if (kpiVer) kpiVer.textContent = activeVersion ? activeVersion.version : '--';
   if (kpiTerm) kpiTerm.textContent = activeVersion ? (activeVersion.term || 'Active Schedule') : 'No active schedule';
+
+  // Render Admin Setup Checklist
+  const checklistItemsEl = document.getElementById('admin-checklist-items');
+  const checklistPctEl = document.getElementById('admin-checklist-pct');
+  const checklistBarEl = document.getElementById('admin-checklist-bar');
+  if (checklistItemsEl) {
+    const steps = [
+      { label: 'HODs', done: hodCount > 0, tab: 'hods' },
+      { label: 'Rooms', done: roomCount > 0, tab: 'classrooms' },
+      { label: 'Subjects', done: subjectCount > 0, tab: 'subjects' },
+      { label: 'Batches', done: batchCount > 0, tab: 'classes' },
+      { label: 'Staff', done: teacherCount > 0, tab: 'teachers' },
+      { label: 'Timetable', done: (appState.masterTimetableSlots || []).length > 0 || Boolean(activeVersion), tab: 'generate-timetable' }
+    ];
+    const doneCount = steps.filter(s => s.done).length;
+    if (checklistPctEl) checklistPctEl.textContent = `${doneCount}/${steps.length} Complete`;
+    if (checklistBarEl) checklistBarEl.style.width = `${Math.round((doneCount / steps.length) * 100)}%`;
+    checklistItemsEl.innerHTML = steps.map(s => `
+      <button type="button" onclick="switchAdminTab('${s.tab}')" class="p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center justify-between ${s.done ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-indigo-300'}">
+        <span class="font-bold">${s.label}</span>
+        <span>${s.done ? '✓' : '→'}</span>
+      </button>
+    `).join('');
+  }
 
   // HODs Table
   const hodTable = document.getElementById('admin-hods-tbody');
@@ -4574,6 +4738,13 @@ function renderHodLeaves() {
 
     const periodsStr = Array.isArray(l.periods) ? l.periods.map(escapeHTML).join(', ') : 'Full Day';
     const leaveId = escapeHTML(String(l.id || l._id || ''));
+    const leaveRecs = isPending ? getSmartSubstituteRecommendations(l.teacher_name, l.department) : [];
+    const leaveRecsHtml = leaveRecs.length > 0
+      ? `<div class="mt-2 flex flex-wrap items-center gap-1.5">
+           <span class="text-[11px] font-bold text-slate-500">1-Tap Approve & Assign:</span>
+           ${leaveRecs.map(r => `<button type="button" onclick="handleApproveLeave('${leaveId}', '${escapeHTML(r.name)}')" class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 border border-emerald-200 rounded-lg text-[11px] font-bold transition cursor-pointer">⚡ ${escapeHTML(r.name)} (${r.weeklyPeriods}p/wk)</button>`).join('')}
+         </div>`
+      : '';
 
     card.innerHTML = `
       <div class="space-y-1">
@@ -4584,6 +4755,7 @@ function renderHodLeaves() {
         </div>
         <p class="text-xs text-slate-600"><strong>Periods:</strong> ${periodsStr} • <strong>Reason:</strong> ${escapeHTML(l.reason)}</p>
         ${l.substitute_teacher ? `<p class="text-xs text-indigo-700 font-semibold">🔄 Substitute Assigned: ${escapeHTML(l.substitute_teacher)}</p>` : ''}
+        ${leaveRecsHtml}
       </div>
       ${isPending ? `
         <div class="flex items-center gap-2 shrink-0">
@@ -4601,15 +4773,18 @@ function renderHodLeaves() {
 }
 
 // 2a. HOD APPROVES LEAVE (SYNCED TO FIREBASE & REAL-TIME TEACHER UPDATE)
-async function handleApproveLeave(leaveId) {
+async function handleApproveLeave(leaveId, preselectedSub = null) {
   appState.leavesList = appState.leavesList || [];
   const leave = appState.leavesList.find(l => String(l.id || l._id) === String(leaveId));
   if (leave) {
     const deptTeachers = (appState.teachersList || []).filter(t => t.name !== leave.teacher_name && (t.department === leave.department || !leave.department));
     const defaultSub = deptTeachers.length > 0 ? deptTeachers[0].name : 'Dr. Rajesh';
-    const chosenSub = prompt(`Assign substitute faculty for ${leave.teacher_name}:`, defaultSub);
-    if (chosenSub === null) return; // User cancelled
-    const subTeacher = chosenSub.trim() || defaultSub;
+    let subTeacher = preselectedSub;
+    if (!subTeacher) {
+      const chosenSub = prompt(`Assign substitute faculty for ${leave.teacher_name}:`, defaultSub);
+      if (chosenSub === null) return; // User cancelled
+      subTeacher = chosenSub.trim() || defaultSub;
+    }
 
     leave.status = 'approved';
     leave.substitute_teacher = subTeacher;
@@ -5609,7 +5784,7 @@ async function runTimetableGeneration() {
   };
 
   // PHASE 0: NAAN MUDHALVAN MANDATORY 4-PERIOD SKILL SLOTS (EVERY MONDAY MORNING ACROSS ALL CLASSES)
-  const isNaanMudhalvanEnabled = document.getElementById('toggle-naan-mudhalvan')?.checked ?? true;
+  const isNaanMudhalvanEnabled = appState.adminSettings?.naanMudhalvan ?? document.getElementById('toggle-naan-mudhalvan')?.checked ?? true;
   // Strictly locked to Monday Morning: Period 1 (09:00-09:50), Period 2 (09:50-10:40), Period 3 (11:00-11:50), Period 4 (11:50-12:40)
   const mondayMorningPeriods = [1, 2, 3, 4];
 
@@ -6039,6 +6214,13 @@ function renderActiveViews() {
 }
 
 // Reset data to defaults
+function refreshLiveData() {
+  showToast('Refreshing live data...', 'info');
+  if (typeof syncFromCloudFirestore === 'function') syncFromCloudFirestore();
+  if (typeof syncWithBackend === 'function') syncWithBackend();
+}
+window.refreshLiveData = refreshLiveData;
+
 function resetAllData() {
   if (confirm('Reset application data to default administrator state?')) {
     localStorage.removeItem('mymonitor_state');
