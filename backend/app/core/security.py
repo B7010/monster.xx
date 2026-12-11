@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 from typing import Optional, List
@@ -9,13 +10,25 @@ logger = logging.getLogger("security")
 security_scheme = HTTPBearer(auto_error=False)
 
 firebase_initialized = False
+firebase_has_credentials = False
 try:
     import firebase_admin
     from firebase_admin import credentials, auth
-    if os.path.exists(settings.FIREBASE_CREDENTIALS_PATH):
-        cred = credentials.Certificate(settings.FIREBASE_CREDENTIALS_PATH)
-        firebase_admin.initialize_app(cred, {"projectId": settings.FIREBASE_PROJECT_ID})
+    raw_cred_json = settings.FIREBASE_CREDENTIALS_JSON or os.environ.get("FIREBASE_CREDENTIALS_JSON")
+    if raw_cred_json:
+        cred_info = json.loads(raw_cred_json)
+        cred = credentials.Certificate(cred_info)
+        if not firebase_admin._apps:
+            firebase_admin.initialize_app(cred, {"projectId": settings.FIREBASE_PROJECT_ID})
         firebase_initialized = True
+        firebase_has_credentials = True
+        logger.info(f"Firebase Admin SDK initialized from FIREBASE_CREDENTIALS_JSON for project '{settings.FIREBASE_PROJECT_ID}'.")
+    elif os.path.exists(settings.FIREBASE_CREDENTIALS_PATH):
+        cred = credentials.Certificate(settings.FIREBASE_CREDENTIALS_PATH)
+        if not firebase_admin._apps:
+            firebase_admin.initialize_app(cred, {"projectId": settings.FIREBASE_PROJECT_ID})
+        firebase_initialized = True
+        firebase_has_credentials = True
         logger.info(f"Firebase Admin SDK initialized with certificate for project '{settings.FIREBASE_PROJECT_ID}'.")
     elif not firebase_admin._apps:
         try:
@@ -24,8 +37,33 @@ try:
             logger.info(f"Firebase Admin SDK initialized with default options for project '{settings.FIREBASE_PROJECT_ID}'.")
         except Exception as e:
             logger.info(f"Firebase Admin app init note: {e}")
+    else:
+        firebase_initialized = True
 except Exception as e:
     logger.info(f"Firebase Admin module note: {e}")
+
+try:
+    from google.oauth2 import id_token as google_id_token
+    from google.auth.transport import requests as google_requests
+    google_auth_available = True
+except Exception as e:
+    google_id_token = None
+    google_requests = None
+    google_auth_available = False
+    logger.info(f"Google Auth module note: {e}")
+
+
+def _verify_with_google_certs(token: str) -> dict:
+    if not google_auth_available:
+        raise RuntimeError("google-auth is not available for Firebase token verification")
+    decoded = google_id_token.verify_firebase_token(
+        token,
+        google_requests.Request(),
+        audience=settings.FIREBASE_PROJECT_ID
+    )
+    if "uid" not in decoded:
+        decoded["uid"] = decoded.get("user_id") or decoded.get("sub")
+    return decoded
 
 async def get_current_user(creds: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme)) -> dict:
     if not creds:
@@ -60,43 +98,58 @@ async def get_current_user(creds: Optional[HTTPAuthorizationCredentials] = Depen
             detail="Developer bypass tokens are strictly forbidden in production mode."
         )
 
-    if firebase_initialized:
+    if firebase_initialized or google_auth_available:
+        decoded_token = None
         try:
-            from firebase_admin import auth
-            decoded_token = auth.verify_id_token(token)
-            
-            # Resolve role from claims or database if not directly in token
-            if "role" not in decoded_token:
+            if firebase_initialized and firebase_has_credentials:
+                from firebase_admin import auth as fb_auth
                 try:
-                    from app.db.mongo import get_db
-                    db = await get_db()
-                    user_doc = await db["users"].find_one({
-                        "$or": [
-                            {"firebase_uid": decoded_token.get("uid")},
-                            {"email": (decoded_token.get("email") or "").lower()}
-                        ]
-                    })
-                    if user_doc:
-                        decoded_token["role"] = user_doc.get("role", "teacher")
-                        decoded_token["department"] = user_doc.get("department", "Information Technology")
-                        decoded_token["name"] = user_doc.get("name", decoded_token.get("name", "User"))
-                except Exception:
-                    pass
-            
-            if "role" not in decoded_token:
-                if not settings.DEV_MODE:
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="User is not registered in the system."
-                    )
-                decoded_token["role"] = "teacher"
-                
-            return decoded_token
+                    decoded_token = fb_auth.verify_id_token(token)
+                except Exception as admin_err:
+                    err_msg = str(admin_err).lower()
+                    if google_auth_available and ("default credentials" in err_msg or "credentials" in err_msg):
+                        logger.warning(f"firebase_admin ADC/credentials error, falling back to Google public certs: {admin_err}")
+                        decoded_token = _verify_with_google_certs(token)
+                    else:
+                        raise
+            elif google_auth_available:
+                decoded_token = _verify_with_google_certs(token)
+            else:
+                from firebase_admin import auth as fb_auth
+                decoded_token = fb_auth.verify_id_token(token)
         except Exception as e:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail=f"Invalid or expired Firebase ID token: {str(e)}"
             )
+
+        # Resolve role from claims or database if not directly in token
+        if "role" not in decoded_token:
+            try:
+                from app.db.mongo import get_db
+                db = await get_db()
+                user_doc = await db["users"].find_one({
+                    "$or": [
+                        {"firebase_uid": decoded_token.get("uid")},
+                        {"email": (decoded_token.get("email") or "").lower()}
+                    ]
+                })
+                if user_doc:
+                    decoded_token["role"] = user_doc.get("role", "teacher")
+                    decoded_token["department"] = user_doc.get("department", "Information Technology")
+                    decoded_token["name"] = user_doc.get("name", decoded_token.get("name", "User"))
+            except Exception:
+                pass
+
+        if "role" not in decoded_token:
+            if not settings.DEV_MODE:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="User is not registered in the system."
+                )
+            decoded_token["role"] = "teacher"
+
+        return decoded_token
 
     if settings.DEV_MODE:
         return {

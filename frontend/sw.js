@@ -1,5 +1,5 @@
-// FOLIO Service Worker v35.0.0 (Cloud-First Sync: On-login cloud state hydration, onAuthStateChanged re-sync)
-const CACHE_NAME = "folio-v35";
+// FOLIO Service Worker v36.0.0
+const CACHE_NAME = "folio-v36";
 const STATIC_ASSETS = [
   "./",
   "./index.html",

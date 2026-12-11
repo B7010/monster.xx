@@ -1,5 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import List
+from typing import List, Optional
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "MyMonitorXX API"
@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     DATABASE_NAME: str = "mymonitorxx"
     
     FIREBASE_CREDENTIALS_PATH: str = "firebase_credentials.json"
+    FIREBASE_CREDENTIALS_JSON: Optional[str] = None
     FIREBASE_PROJECT_ID: str = "moniterxx"
     
     # Production CORS Lockdown: Strictly authorize the production deployment domain

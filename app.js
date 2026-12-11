@@ -341,9 +341,11 @@ async function handleAddAdmin(e) {
     }
 
     // Register in Firebase Cloud Auth (passwords are hashed on Google servers via scrypt)
+    let firebaseUid = null;
     if (window.FirebaseAuth && typeof window.FirebaseAuth.registerWithEmail === 'function') {
       try {
-        await window.FirebaseAuth.registerWithEmail(email, password);
+        const regRes = await window.FirebaseAuth.registerWithEmail(email, password);
+        firebaseUid = regRes?.uid || regRes?.user?.uid || null;
         console.log('✅ Firebase Auth registered new admin:', email);
       } catch (err) {
         console.warn('Firebase Auth registration note:', err.message);
@@ -360,9 +362,14 @@ async function handleAddAdmin(e) {
       return;
     }
 
+    // Clear any prior tombstone for this email
+    if (Array.isArray(appState._deletedEntityIds)) {
+      appState._deletedEntityIds = appState._deletedEntityIds.filter(id => id !== email);
+    }
+
     // Create public user profile in state WITHOUT plaintext password
     const newAdmin = {
-      id: 'usr-admin-' + Date.now(),
+      id: firebaseUid || ('usr-admin-' + Date.now()),
       name,
       email,
       role: 'admin',
@@ -376,11 +383,30 @@ async function handleAddAdmin(e) {
     appState.users = deduplicateUsersByEmail(appState.users);
 
     saveState(true);
+    renderAdminTables();
+
+    if (firebaseUid && window.FirebaseDb && typeof window.FirebaseDb.saveUserDoc === 'function') {
+      window.FirebaseDb.saveUserDoc(firebaseUid, {
+        email,
+        name,
+        role: 'admin',
+        department: roleType
+      }).catch(() => {});
+    }
 
     // Register in Firestore admin registry so Firestore rules can verify admin identity
     // for tombstone (delete) writes across all devices
     if (window.FirebaseDb && typeof window.FirebaseDb.registerAdminEmail === 'function') {
       window.FirebaseDb.registerAdminEmail(email).catch(e => console.warn('Admin registry note:', e.message));
+    }
+
+    if (window.ApiClient) {
+      ApiClient.registerUser({
+        name,
+        email,
+        role: 'admin',
+        department: roleType
+      }).catch(err => showToast(`Backend admin registration warning: ${err.message}`, 'warning'));
     }
 
     closeModal('modal-add-admin');
@@ -860,7 +886,20 @@ async function syncWithBackend() {
           const tid = String(t.id || '');
           return !backendDeletedSet.has(email) && !backendDeletedSet.has(tid) && !backendDeletedSet.has(`teacher:${t.name || ''}`);
         });
-      appState.teachersList = deduplicateListByEmail(mapped);
+      appState.teachersList = appState.teachersList || [];
+      mapped.forEach(bt => {
+        const bEmail = (bt.email || '').toLowerCase().trim();
+        const idx = appState.teachersList.findIndex(lt =>
+          (bEmail && (lt.email || '').toLowerCase().trim() === bEmail) ||
+          (lt.id && bt.id && String(lt.id) === String(bt.id))
+        );
+        if (idx !== -1) {
+          appState.teachersList[idx] = { ...appState.teachersList[idx], ...bt };
+        } else {
+          appState.teachersList.push(bt);
+        }
+      });
+      appState.teachersList = deduplicateListByEmail(appState.teachersList);
     }
 
     // 3. Sync Timetable Versions (respect tombstones)
@@ -995,10 +1034,7 @@ async function syncWithBackend() {
       }
     } catch (e) {}
 
-    if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
-    window.WSClient.disconnect();
-  }
-  saveState();
+    saveState();
     renderActiveViews();
     console.log('⚡ [Backend Sync] Successfully updated state from FastAPI backend');
   } catch (err) {
@@ -1023,9 +1059,6 @@ function setRole(roleName) {
   }
 
   appState.activeRole = roleName;
-  if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
-    window.WSClient.disconnect();
-  }
   saveState();
 
   // Highlight active role button
@@ -1312,9 +1345,11 @@ async function handleAddHod(e) {
     }
 
     // Directly register HOD in Firebase Cloud Auth so account is immediately accessible across all devices
+    let firebaseUid = null;
     if (window.FirebaseAuth && typeof window.FirebaseAuth.registerWithEmail === 'function') {
       try {
-        await window.FirebaseAuth.registerWithEmail(email, password);
+        const regRes = await window.FirebaseAuth.registerWithEmail(email, password);
+        firebaseUid = regRes?.uid || regRes?.user?.uid || null;
         console.log('✅ HOD registered in Firebase Cloud Auth!');
       } catch (err) {
         console.warn('Firebase HOD cloud registration note:', err.code || err.message);
@@ -1332,10 +1367,17 @@ async function handleAddHod(e) {
       return;
     }
 
+    // Clear any prior tombstones for this HOD
+    if (Array.isArray(appState._deletedEntityIds)) {
+      appState._deletedEntityIds = appState._deletedEntityIds.filter(id =>
+        id !== email && id !== `hod:${name}`
+      );
+    }
+
     // Add HOD account to users WITHOUT plaintext password
     appState.users = appState.users || [];
     appState.users.push({
-      id: 'usr-hod-' + Date.now(),
+      id: firebaseUid || ('usr-hod-' + Date.now()),
       name,
       email,
       role: 'hod',
@@ -1360,6 +1402,16 @@ async function handleAddHod(e) {
     appState.hodsList = deduplicateListByEmail(appState.hodsList);
 
     saveState(true);
+
+    if (firebaseUid && window.FirebaseDb && typeof window.FirebaseDb.saveUserDoc === 'function') {
+      window.FirebaseDb.saveUserDoc(firebaseUid, {
+        email,
+        name,
+        role: 'hod',
+        department: dept
+      }).catch(() => {});
+    }
+
     renderAdminTables();
     renderQuickLoginButtons();
     closeModal('modal-add-hod');
@@ -1378,7 +1430,7 @@ async function handleAddHod(e) {
         role: 'hod',
         department: dept
       }).then(() => console.log('✅ HOD account registered on backend'))
-        .catch(err => console.warn('Backend HOD registration note:', err.message));
+        .catch(err => showToast(`Backend HOD registration failed: ${err.message}`, 'warning'));
     }
   } finally {
     isSubmittingHod = false;
@@ -1442,9 +1494,11 @@ async function handleHodAddTeacher(e) {
     }
 
     // Directly register Teacher in Firebase Cloud Auth so account is immediately accessible across all devices
+    let firebaseUid = null;
     if (window.FirebaseAuth && typeof window.FirebaseAuth.registerWithEmail === 'function') {
       try {
-        await window.FirebaseAuth.registerWithEmail(email, password);
+        const regRes = await window.FirebaseAuth.registerWithEmail(email, password);
+        firebaseUid = regRes?.uid || regRes?.user?.uid || null;
         console.log('✅ Staff member registered in Firebase Cloud Auth!');
       } catch (err) {
         console.warn('Firebase Staff cloud registration note:', err.code || err.message);
@@ -1462,10 +1516,17 @@ async function handleHodAddTeacher(e) {
       return;
     }
 
+    // Clear any prior tombstones for this teacher
+    if (Array.isArray(appState._deletedEntityIds)) {
+      appState._deletedEntityIds = appState._deletedEntityIds.filter(id =>
+        id !== email && id !== `teacher:${name}`
+      );
+    }
+
     // Add Teacher account to users WITHOUT plaintext password
     appState.users = appState.users || [];
     appState.users.push({
-      id: 'usr-teacher-' + Date.now(),
+      id: firebaseUid || ('usr-teacher-' + Date.now()),
       name,
       email,
       role: 'teacher',
@@ -1491,6 +1552,16 @@ async function handleHodAddTeacher(e) {
     appState.teachersList = deduplicateListByEmail(appState.teachersList);
 
     saveState(true);
+
+    if (firebaseUid && window.FirebaseDb && typeof window.FirebaseDb.saveUserDoc === 'function') {
+      window.FirebaseDb.saveUserDoc(firebaseUid, {
+        email,
+        name,
+        role: 'teacher',
+        department: dept
+      }).catch(() => {});
+    }
+
     renderAdminTables();
     renderHodTeachers();
     renderQuickLoginButtons();
@@ -1509,7 +1580,7 @@ async function handleHodAddTeacher(e) {
         workload,
         status: 'Available'
       }).then(() => console.log('✅ Teacher account registered on backend'))
-        .catch(err => console.warn('Backend Teacher creation note:', err.message));
+        .catch(err => showToast(`Backend Staff registration failed: ${err.message}`, 'warning'));
     }
   } finally {
     isSubmittingTeacher = false;
@@ -1895,6 +1966,28 @@ function renderHodDashboard() {
   }
   if (statSubstituteSub) {
     statSubstituteSub.textContent = substituteCount > 0 ? `🟡 ${substituteCount} Active Substitutions` : '0 Substitutions';
+  }
+
+  // Update HOD Reports & Audit KPIs from real appState
+  const rPunctuality = document.getElementById('hod-report-punctuality');
+  const rCoverage = document.getElementById('hod-report-coverage');
+  const rGaps = document.getElementById('hod-report-gaps');
+  const todayReportsArr = Object.values(dutyReportsToday || {});
+  if (rPunctuality) {
+    if (todayReportsArr.length > 0) {
+      const onTimeReports = todayReportsArr.filter(r => r.status === 'ON_DUTY' && !r.is_late_comer).length;
+      rPunctuality.textContent = `${Math.round((onTimeReports / todayReportsArr.length) * 100)}%`;
+    } else {
+      rPunctuality.textContent = allTodayClasses.length > 0 ? '0%' : '--';
+    }
+  }
+  if (rCoverage) {
+    rCoverage.textContent = allTodayClasses.length > 0
+      ? `${Math.round(((allTodayClasses.length - vacantCount) / allTodayClasses.length) * 100)}%`
+      : '--';
+  }
+  if (rGaps) {
+    rGaps.textContent = vacantCount;
   }
 
   // Update Workflow Helper Banner
@@ -3126,19 +3219,143 @@ function renderTeacherDashboard() {
         checkinTimeText.textContent = `Starts at ${startTimeStr} • Tap to check-in when entering ${focalClassObj.room}`;
       }
     }
+  } else {
+    if (focalTitle) focalTitle.textContent = 'NEXT SCHEDULED CLASS';
+    if (nextClassBadge) {
+      nextClassBadge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-slate-700 text-slate-200 flex items-center gap-1.5 shadow-sm';
+      nextClassBadge.textContent = 'NO CLASSES';
+    }
+    if (focalTime) focalTime.textContent = 'No upcoming classes scheduled';
+    if (focalSubject) focalSubject.textContent = `Free Day (${todayDayName})`;
+    if (focalClass) focalClass.textContent = 'Class: --';
+    if (focalRoom) focalRoom.textContent = 'Room: --';
+    if (focalCap) focalCap.textContent = 'No periods assigned for today';
+    if (checkInBtn) {
+      checkInBtn.className = 'w-full py-4 px-6 bg-slate-800 text-slate-400 rounded-2xl font-bold text-sm shadow-sm cursor-not-allowed flex items-center justify-center gap-2';
+      checkInBtn.innerHTML = '<span>NO SCHEDULED CLASS TO CHECK IN</span>';
+      checkInBtn.onclick = null;
+    }
+    if (checkinTimeText) {
+      checkinTimeText.textContent = 'Check My Weekly Timetable for your scheduled teaching hours.';
+    }
   }
 
-  // Workload cards metrics
+  // Update Check-In Terminal & Drawer GPS Status dynamically
+  const terminalSub = document.getElementById('teacher-terminal-subtitle');
+  const terminalRoom = document.getElementById('teacher-terminal-room');
+  const drawerGps = document.getElementById('teacher-drawer-gps-status');
+  if (focalClassObj) {
+    if (terminalSub) terminalSub.textContent = `${focalClassObj.room} • ${focalClassObj.class} (${focalClassObj.subject})`;
+    if (terminalRoom) terminalRoom.textContent = `${focalClassObj.room} (${focalClassObj.class})`;
+    if (drawerGps) drawerGps.textContent = `Ready for GPS check-in at ${focalClassObj.room}`;
+  } else {
+    if (terminalSub) terminalSub.textContent = 'No active classroom assigned today';
+    if (terminalRoom) terminalRoom.textContent = '--';
+    if (drawerGps) drawerGps.textContent = 'High-accuracy device GPS ready for classroom check-in';
+  }
+
+  // Workload cards metrics (computed from appState)
   const completedClasses = todayClasses.filter(c => c.status === 'Completed');
   const metricTodayTotal = document.getElementById('teacher-metric-today-total');
   const metricTodayCompleted = document.getElementById('teacher-metric-today-completed');
   const metricTodaySub = document.getElementById('teacher-metric-today-sub');
   const metricTodayCompletedSub = document.getElementById('teacher-metric-today-completed-sub');
+  const metricWeeklyWorkload = document.getElementById('teacher-metric-weekly-workload');
+  const metricWeeklySub = document.getElementById('teacher-metric-weekly-sub');
+  const metricAttendanceAvg = document.getElementById('teacher-metric-attendance-avg');
+  const metricAttendanceSub = document.getElementById('teacher-metric-attendance-sub');
 
-  if (metricTodayTotal) metricTodayTotal.textContent = `${todayClasses.length} Classes`;
+  if (metricTodayTotal) metricTodayTotal.textContent = `${todayClasses.length} ${todayClasses.length === 1 ? 'Class' : 'Classes'}`;
   if (metricTodaySub) metricTodaySub.textContent = `${todayDayName} Schedule`;
   if (metricTodayCompleted) metricTodayCompleted.textContent = `${completedClasses.length} ${completedClasses.length === 1 ? 'Class' : 'Classes'}`;
   if (metricTodayCompletedSub) metricTodayCompletedSub.textContent = completedClasses.length > 0 ? `✓ ${completedClasses[completedClasses.length - 1].subject}` : 'None yet';
+
+  // Compute weekly periods for this teacher from masterTimetableSlots
+  let weeklyPeriodsCount = 0;
+  if (currentTeacherName) {
+    (appState.masterTimetableSlots || []).forEach(slot => {
+      for (let p = 1; p <= 7; p++) {
+        const val = (slot[`p${p}`] || '').toLowerCase();
+        if (val && val.includes(currentTeacherName)) weeklyPeriodsCount++;
+      }
+    });
+  }
+  const weeklyHours = Math.round((weeklyPeriodsCount * 50) / 60 * 10) / 10;
+  if (metricWeeklyWorkload) {
+    metricWeeklyWorkload.textContent = weeklyPeriodsCount > 0 ? `${weeklyHours} hrs` : (teacherUser?.workload || '0 hrs');
+  }
+  if (metricWeeklySub) {
+    metricWeeklySub.textContent = weeklyPeriodsCount > 0 ? `${weeklyPeriodsCount} periods/wk` : 'No periods assigned';
+  }
+
+  // Compute attendance/duty average from teacherDutyReports
+  const allDatesReports = Object.entries(appState.teacherDutyReports || {});
+  const myDutyLogs = [];
+  allDatesReports.forEach(([dateKey, reportMap]) => {
+    Object.values(reportMap || {}).forEach(rep => {
+      const rEmail = (rep.teacher_email || '').toLowerCase();
+      const rName = (rep.teacher_name || '').toLowerCase();
+      if ((currentTeacherEmail && rEmail === currentTeacherEmail) || (currentTeacherName && rName === currentTeacherName)) {
+        myDutyLogs.push({ dateKey, ...rep });
+      }
+    });
+  });
+  if (metricAttendanceAvg) {
+    if (myDutyLogs.length > 0) {
+      const onDutyCount = myDutyLogs.filter(r => r.status === 'ON_DUTY').length;
+      metricAttendanceAvg.textContent = `${Math.round((onDutyCount / myDutyLogs.length) * 100)}%`;
+      if (metricAttendanceSub) metricAttendanceSub.textContent = `${onDutyCount}/${myDutyLogs.length} days on duty`;
+    } else {
+      metricAttendanceAvg.textContent = '--';
+      if (metricAttendanceSub) metricAttendanceSub.textContent = 'No duty logs yet';
+    }
+  }
+
+  // Render Attendance History & Logs Tab dynamically
+  const attendanceLogsList = document.getElementById('teacher-attendance-logs-list');
+  if (attendanceLogsList) {
+    const myTopics = (appState.weeklyTopics || []).filter(t =>
+      (currentTeacherEmail && (t.teacherEmail || '').toLowerCase() === currentTeacherEmail) ||
+      (currentTeacherName && (t.teacherName || '').toLowerCase().includes(currentTeacherName))
+    );
+    if (myDutyLogs.length === 0 && myTopics.length === 0) {
+      attendanceLogsList.innerHTML = `
+        <div class="p-6 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs text-slate-400">
+          No check-in logs recorded yet.
+        </div>
+      `;
+    } else {
+      const logCards = [];
+      myDutyLogs.slice().sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).forEach(rep => {
+        const isOn = rep.status === 'ON_DUTY';
+        const badgeCls = isOn
+          ? (rep.is_late_comer ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800')
+          : 'bg-slate-100 text-slate-600';
+        const badgeLbl = isOn ? (rep.is_late_comer ? 'On Duty (Late)' : 'On Duty (On Time)') : 'Off Duty';
+        logCards.push(`
+          <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center text-xs">
+            <div>
+              <span class="font-bold text-slate-800 text-sm">Daily Duty Report • ${escapeHTML(rep.dateKey || rep.date || '')}</span>
+              <p class="text-slate-500">Reported at: ${escapeHTML(rep.reported_at || '--')}</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full font-bold ${badgeCls}">${badgeLbl}</span>
+          </div>
+        `);
+      });
+      myTopics.slice(0, 10).forEach(top => {
+        logCards.push(`
+          <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center text-xs">
+            <div>
+              <span class="font-bold text-slate-800 text-sm">${escapeHTML(top.subject || 'Class')} • ${escapeHTML(top.className || '--')} (${escapeHTML(top.room || '--')})</span>
+              <p class="text-slate-500">${escapeHTML(top.date || '')} • ${escapeHTML(top.time || '')} • Topic: ${escapeHTML(top.topicTitle || '--')}</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full font-bold bg-indigo-100 text-indigo-800">Logged</span>
+          </div>
+        `);
+      });
+      attendanceLogsList.innerHTML = logCards.join('');
+    }
+  }
 
   // Render teacher daily timeline (Right Column)
   const timelineList = document.getElementById('teacher-timeline-list');
@@ -3215,11 +3432,22 @@ function renderTeacherDashboard() {
     });
   }
 
-  // Render teacher dynamic weekly timetable (7 periods + breaks)
+  // Render teacher dynamic weekly timetable (7 periods + breaks, 5 or 6 days based on Admin Settings)
   const teacherTtBody = document.getElementById('teacher-weekly-timetable-tbody');
+  const ttVersionSub = document.getElementById('teacher-timetable-version-subtitle');
+  const activeVer = (appState.timetableVersions || []).find(v => v.status === 'ACTIVE');
+  if (ttVersionSub) {
+    ttVersionSub.textContent = activeVer
+      ? `Official schedule approved by Admin & HOD (${activeVer.version})`
+      : 'Official schedule approved by Admin & HOD (Draft / Pending)';
+  }
   if (teacherTtBody) {
     teacherTtBody.innerHTML = '';
-    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+    const workingDaysSetting = Number(appState.adminSettings?.workingDays || document.getElementById('setting-working-days')?.value || 5);
+    const hasSaturdaySlots = (appState.masterTimetableSlots || []).some(s => s.day === 'Saturday');
+    const days = (workingDaysSetting >= 6 || hasSaturdaySlots)
+      ? ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+      : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 
     const formatTeacherCell = (val) => {
       if (!val || val === '-') return '<span class="text-slate-300 font-mono">-</span>';
@@ -3275,7 +3503,8 @@ function renderTeacherLeaves() {
   const myLeaves = allLeaves.filter(l => {
     const tName = (l.teacher_name || '').toLowerCase();
     const tEmail = (l.teacher_email || '').toLowerCase();
-    return tName.includes(currentTeacherName) || currentTeacherName.includes(tName) || (tEmail && tEmail === currentTeacherEmail);
+    return (currentTeacherName && tName && (tName.includes(currentTeacherName) || currentTeacherName.includes(tName))) ||
+           (currentTeacherEmail && tEmail && tEmail === currentTeacherEmail);
   });
 
   // Calculate badge counts
@@ -3449,7 +3678,9 @@ function renderTeacherTopicPromptCard(targetClassObj) {
   const inputEl = document.getElementById('teacher-topic-input');
 
   if (subtitleEl) {
-    subtitleEl.textContent = `${targetPeriodName} (${targetTime}) • ${targetSubject} (${targetBatch})`;
+    subtitleEl.textContent = targetClass
+      ? `${targetPeriodName} (${targetTime}) • ${targetSubject} (${targetBatch})`
+      : 'No class scheduled for today';
   }
 
   const now = new Date();
@@ -3648,6 +3879,12 @@ function renderHodTopicTracker() {
     const selectedClass = classFilter.value || 'ALL';
     const classSet = new Set();
     (appState.classroomsList || []).forEach(r => { if (r.name) classSet.add(r.name); if (r.code) classSet.add(r.code); });
+    (appState.batchesList || []).forEach(b => {
+      if (b.name) classSet.add(b.name);
+      if (b.class) classSet.add(b.class);
+      if (b.code) classSet.add(b.code);
+      if (b.section) classSet.add(b.section);
+    });
     (appState.studentBatches || []).forEach(b => { if (b.name) classSet.add(b.name); if (b.code) classSet.add(b.code); });
     topics.forEach(t => { if (t.className) classSet.add(t.className); });
 
@@ -3884,10 +4121,7 @@ async function syncTopicTracker() {
             });
           }
         });
-        if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
-    window.WSClient.disconnect();
-  }
-  saveState();
+        saveState();
       }
     }
   } catch (e) {
@@ -3924,9 +4158,6 @@ function applyGeneratedTimetable() {
     });
   }
 
-  if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
-    window.WSClient.disconnect();
-  }
   saveState();
   renderAdminTables();
   renderAdminTimetable();
@@ -3942,6 +4173,40 @@ function applyGeneratedTimetable() {
 
 // Render Admin Tables (HODs, Teachers, Versions)
 function renderAdminTables() {
+  // Update Admin Overview KPIs & Sidebar Badges dynamically
+  const hodCount = deduplicateListByEmail(appState.hodsList || []).length;
+  const teacherCount = deduplicateListByEmail(appState.teachersList || []).length;
+  const subjectCount = (appState.subjectsList || []).length;
+  const batchCount = (appState.batchesList || []).length;
+  const roomCount = (appState.classroomsList || appState.rooms || []).length;
+  const activeVersion = (appState.timetableVersions || []).find(v => v.status === 'ACTIVE') || (appState.timetableVersions || [])[0];
+
+  document.querySelectorAll('.admin-badge-hods').forEach(el => { el.textContent = hodCount; });
+  document.querySelectorAll('.admin-badge-teachers').forEach(el => { el.textContent = teacherCount; });
+  document.querySelectorAll('.admin-badge-subjects').forEach(el => { el.textContent = subjectCount; });
+  document.querySelectorAll('.admin-badge-classes').forEach(el => { el.textContent = batchCount; });
+  document.querySelectorAll('.admin-badge-rooms').forEach(el => { el.textContent = roomCount; });
+
+  const kpiHods = document.getElementById('admin-kpi-hods');
+  const kpiHodsSub = document.getElementById('admin-kpi-hods-sub');
+  if (kpiHods) kpiHods.textContent = hodCount;
+  if (kpiHodsSub) {
+    const depts = Array.from(new Set(deduplicateListByEmail(appState.hodsList || []).map(h => h.dept).filter(Boolean)));
+    kpiHodsSub.textContent = depts.length > 0 ? depts.slice(0, 2).join(', ') + (depts.length > 2 ? ` +${depts.length - 2}` : '') : 'No HODs configured';
+  }
+  const kpiFaculty = document.getElementById('admin-kpi-faculty');
+  const kpiFacultySub = document.getElementById('admin-kpi-faculty-sub');
+  if (kpiFaculty) kpiFaculty.textContent = teacherCount;
+  if (kpiFacultySub) kpiFacultySub.textContent = teacherCount > 0 ? `✓ ${teacherCount} active profile${teacherCount === 1 ? '' : 's'}` : 'No faculty registered';
+  const kpiRooms = document.getElementById('admin-kpi-rooms');
+  const kpiRoomsSub = document.getElementById('admin-kpi-rooms-sub');
+  if (kpiRooms) kpiRooms.textContent = roomCount;
+  if (kpiRoomsSub) kpiRoomsSub.textContent = roomCount > 0 ? `${roomCount} room${roomCount === 1 ? '' : 's'} mapped` : 'No rooms configured';
+  const kpiVer = document.getElementById('admin-kpi-version');
+  const kpiTerm = document.getElementById('admin-kpi-term');
+  if (kpiVer) kpiVer.textContent = activeVersion ? activeVersion.version : '--';
+  if (kpiTerm) kpiTerm.textContent = activeVersion ? (activeVersion.term || 'Active Schedule') : 'No active schedule';
+
   // HODs Table
   const hodTable = document.getElementById('admin-hods-tbody');
   if (hodTable) {
@@ -5502,9 +5767,6 @@ async function runTimetableGeneration() {
     generatedBy: 'AI Scheduler (7-Periods)'
   });
 
-  if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
-    window.WSClient.disconnect();
-  }
   saveState();
 
   updateProgress(100, 'AI Schedule Generation Complete!');
@@ -5782,10 +6044,7 @@ function resetAllData() {
     localStorage.removeItem('mymonitor_state');
     localStorage.removeItem('mymoniter_state');
     appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
-    if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
-    window.WSClient.disconnect();
-  }
-  saveState();
+    saveState();
     updateAuthUI();
     renderActiveViews();
     showToast('Reset data to default state.', 'info');
@@ -5893,10 +6152,7 @@ document.addEventListener('DOMContentLoaded', () => {
           } else {
             appState.weeklyTopics.unshift(formatted);
           }
-          if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
-    window.WSClient.disconnect();
-  }
-  saveState();
+          saveState();
           renderHodTopicTracker();
           renderHodTodayTopicsSummary();
           renderTeacherTopicPromptCard();
@@ -5904,10 +6160,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else if (data.type === 'TOPIC_DELETED') {
         if (data.week_key) {
           appState.weeklyTopics = (appState.weeklyTopics || []).filter(t => t.weekKey !== data.week_key);
-          if (window.WSClient && typeof window.WSClient.disconnect === 'function') {
-    window.WSClient.disconnect();
-  }
-  saveState();
+          saveState();
           renderHodTopicTracker();
           renderHodTodayTopicsSummary();
         }
@@ -5929,24 +6182,19 @@ document.addEventListener('DOMContentLoaded', () => {
   // already have inline onsubmit="..." handlers in index.html. Redundant
   // addEventListener calls have been removed to prevent duplicate event triggering.
 
-  // Initial synchronization with FastAPI backend if user is already logged in
-  if (appState.currentUser) {
-    syncWithBackend();
-  }
-
   // Listen for Firebase Auth state changes (session rehydration on page refresh or login)
   if (window.FirebaseAuth && typeof window.FirebaseAuth.onAuthStateChanged === 'function') {
     window.FirebaseAuth.onAuthStateChanged((fbUser) => {
       if (fbUser) {
         console.log('🔥 [FirebaseAuth] Session verified for:', fbUser.email);
-        // Sync authoritative state from Cloud Firestore now that user is signed in
+        // Sync authoritative state from Cloud Firestore & backend now that user is signed in
         syncFromCloudFirestore();
+        if (appState.currentUser) {
+          syncWithBackend();
+        }
       }
     });
   }
-
-  // Start Real-Time Firebase Cloud Sync across PC & Mobile
-  syncFromCloudFirestore();
 });
 
 // =========================================================================
@@ -5996,6 +6244,8 @@ function applyCloudState(cloudState) {
   }
   const deletedSet = new Set(appState._deletedEntityIds || []);
 
+  let hasLocalNewAdditions = false;
+
   // ─── STEP 1: Merge users (skip tombstoned emails/ids) ────────────────────────
   if (Array.isArray(cloudState.users)) {
     const currentUserEmail = (appState.currentUser?.email || '').toLowerCase().trim();
@@ -6028,6 +6278,10 @@ function applyCloudState(cloudState) {
         return !deletedSet.has(email) && !deletedSet.has(uid);
       })
     );
+    const cloudUserEmails = new Set(cloudState.users.map(u => (u.email || '').toLowerCase().trim()).filter(Boolean));
+    if (appState.users.some(u => u.email && !cloudUserEmails.has(u.email.toLowerCase().trim()))) {
+      hasLocalNewAdditions = true;
+    }
   }
 
   // ─── STEP 2: Merge HODs (skip tombstoned ids/emails) ─────────────────────────
@@ -6055,6 +6309,10 @@ function applyCloudState(cloudState) {
         return !deletedSet.has(email) && !deletedSet.has(hid) && !deletedSet.has(`hod:${h.name || ''}`);
       })
     );
+    const cloudHodEmails = new Set(cloudState.hodsList.map(h => (h.email || '').toLowerCase().trim()).filter(Boolean));
+    if (appState.hodsList.some(h => h.email && !cloudHodEmails.has(h.email.toLowerCase().trim()))) {
+      hasLocalNewAdditions = true;
+    }
   }
 
   // ─── STEP 3: Merge Teachers (skip tombstoned ids/emails) ─────────────────────
@@ -6082,10 +6340,13 @@ function applyCloudState(cloudState) {
         return !deletedSet.has(email) && !deletedSet.has(tid) && !deletedSet.has(`teacher:${t.name || ''}`);
       })
     );
+    const cloudTeacherEmails = new Set(cloudState.teachersList.map(t => (t.email || '').toLowerCase().trim()).filter(Boolean));
+    if (appState.teachersList.some(t => t.email && !cloudTeacherEmails.has(t.email.toLowerCase().trim()))) {
+      hasLocalNewAdditions = true;
+    }
   }
 
   // Synchronize dynamic campus assets directly from Cloud Firestore with smart merging
-  let hasLocalNewAdditions = false;
 
   // 4. Smart Merge Subjects (PREVENT ACCIDENTAL WIPES)
   if (Array.isArray(cloudState.subjectsList)) {
@@ -6283,6 +6544,10 @@ function applyCloudState(cloudState) {
     });
     // Purge any locally cached versions that are now tombstoned
     appState.timetableVersions = appState.timetableVersions.filter(v => !deletedSet.has(v.version));
+    const cloudVersions = new Set(cloudState.timetableVersions.map(v => v.version).filter(Boolean));
+    if (appState.timetableVersions.some(v => v.version && !cloudVersions.has(v.version))) {
+      hasLocalNewAdditions = true;
+    }
   }
   if (Array.isArray(cloudState.liveMonitoring) && cloudState.liveMonitoring.length > 0) {
     // Only use cloud liveMonitoring as a fallback seed when local timetable has no slots configured.
@@ -6323,9 +6588,17 @@ function applyCloudState(cloudState) {
     setTimeout(() => { window._isReSyncingCloud = false; }, 2000);
   }
 
-  // Update local storage cache
+  // Update local storage cache (strip any plaintext passwords)
   try {
-    localStorage.setItem('mymonitor_state', JSON.stringify(appState));
+    const localCopy = JSON.parse(JSON.stringify(appState));
+    ['users', 'hodsList', 'teachersList'].forEach(coll => {
+      if (Array.isArray(localCopy[coll])) {
+        localCopy[coll].forEach(item => {
+          if (item && item.password) delete item.password;
+        });
+      }
+    });
+    localStorage.setItem('mymonitor_state', JSON.stringify(localCopy));
   } catch (e) {}
 
   // Auto-sync admin accounts to Firestore admin registry if currently authenticated as Admin

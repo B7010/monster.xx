@@ -1,6 +1,6 @@
 // Firebase Web SDK Integration for MyMonitorXX
 // Using modular CDN scripts compatible with pure static browser and PWA
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
 import { 
   getAuth, 
   signInWithEmailAndPassword, 
@@ -48,11 +48,16 @@ window.FirebaseAuth = {
     return { user: cred.user, token };
   },
 
-  // Register user in Firebase Auth
+  // Register user in Firebase Auth via a secondary app so current Admin/HOD stays signed in
   async registerWithEmail(email, password) {
-    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    const provisionerApp = getApps().find(a => a.name === "Provisioner") || initializeApp(firebaseConfig, "Provisioner");
+    const provisionerAuth = getAuth(provisionerApp);
+    const cred = await createUserWithEmailAndPassword(provisionerAuth, email, password);
+    const uid = cred.user.uid;
+    const userEmail = cred.user.email;
     const token = await cred.user.getIdToken();
-    return { user: cred.user, token };
+    await signOut(provisionerAuth);
+    return { user: { uid, email: userEmail }, uid, token };
   },
 
   // Sign in with Google Popup
@@ -91,9 +96,10 @@ window.FirebaseDb = {
       if (!db) return false;
       // Deep clone to clean any prototype / non-JSON items
       const cleanState = JSON.parse(JSON.stringify(state));
-      // Never store local UI activeTab in global cloud state
+      // Never store local UI activeTab or activeRole in global cloud state
       delete cleanState.currentUser;
       delete cleanState.currentRole;
+      delete cleanState.activeRole;
       delete cleanState.activeTab;
 
       // CRITICAL SECURITY HARDENING: Strip plaintext passwords before sending to Firestore
@@ -215,6 +221,18 @@ window.FirebaseDb = {
     } catch (err) {
       console.warn("⚠️ Firestore subscription notice:", err.message);
       return () => {};
+    }
+  },
+
+  // Create/update /users/{uid} document in Firestore for role-based security rules
+  async saveUserDoc(uid, userData) {
+    try {
+      if (!db || !uid) return false;
+      await setDoc(doc(db, "users", String(uid)), userData, { merge: true });
+      return true;
+    } catch (err) {
+      console.warn("⚠️ Firestore /users write notice:", err.message);
+      return false;
     }
   },
 
