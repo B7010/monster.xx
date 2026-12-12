@@ -1,5 +1,5 @@
 // FOLIO Service Worker v38.0.0
-const CACHE_NAME = "folio-v38";
+const CACHE_NAME = "folio-v39";
 const STATIC_ASSETS = [
   "./",
   "./index.html",

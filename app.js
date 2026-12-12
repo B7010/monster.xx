@@ -2321,6 +2321,38 @@ function renderHodVacantClasses() {
     return;
   }
 
+  // Render active vacant classes
+  const dayNamesArr = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const todayDayStr = dayNamesArr[new Date().getDay()];
+  vacantClasses.forEach(item => {
+    const recs = getSmartSubstituteRecommendations(item.teacher, item.department, todayDayStr, item.period);
+    const recsHtml = recs.length > 0
+      ? `<div class="mt-2 flex flex-wrap items-center gap-1.5">
+           <span class="text-[11px] font-bold text-slate-500">Smart Assign:</span>
+           ${recs.map(r => `<button type="button" onclick="quickAssignSubstitute(${item.id}, '${escapeHTML(r.name)}')" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold transition cursor-pointer">⚡ ${escapeHTML(r.name)} (${r.weeklyPeriods}p/wk)</button>`).join('')}
+         </div>`
+      : '';
+    const card = document.createElement('div');
+    card.className = 'p-4 rounded-xl border border-rose-200 bg-rose-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs';
+    card.innerHTML = `
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-600 text-white">VACANT</span>
+          <span class="font-mono text-xs font-bold text-slate-700">${item.time} (${item.periodName})</span>
+        </div>
+        <h4 class="font-bold text-slate-900 text-base mt-1">${item.class} • ${item.subject} (${item.room})</h4>
+        <p class="text-xs text-slate-600">Primary Faculty: <strong>${item.teacher}</strong> (Leave Pending / Unassigned)</p>
+        ${recsHtml}
+      </div>
+      <button onclick="openSubstituteModal(${item.id})" class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>
+        <span>Assign Substitute</span>
+      </button>
+    `;
+    container.appendChild(card);
+  });
+}
+
 // Smart Substitute Recommendation Helper (sorted by lowest weekly workload)
 function getSmartSubstituteRecommendations(excludeTeacherName = '', department = '', dayName = '', periodNum = null) {
   const exLower = (excludeTeacherName || '').toLowerCase().trim();
@@ -2367,38 +2399,6 @@ function quickAssignSubstitute(classId, teacherName) {
   confirmSubstituteAssignment(teacherName);
 }
 window.quickAssignSubstitute = quickAssignSubstitute;
-
-  // Render active vacant classes
-  const dayNamesArr = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const todayDayStr = dayNamesArr[new Date().getDay()];
-  vacantClasses.forEach(item => {
-    const recs = getSmartSubstituteRecommendations(item.teacher, item.department, todayDayStr, item.period);
-    const recsHtml = recs.length > 0
-      ? `<div class="mt-2 flex flex-wrap items-center gap-1.5">
-           <span class="text-[11px] font-bold text-slate-500">Smart Assign:</span>
-           ${recs.map(r => `<button type="button" onclick="quickAssignSubstitute(${item.id}, '${escapeHTML(r.name)}')" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold transition cursor-pointer">⚡ ${escapeHTML(r.name)} (${r.weeklyPeriods}p/wk)</button>`).join('')}
-         </div>`
-      : '';
-    const card = document.createElement('div');
-    card.className = 'p-4 rounded-xl border border-rose-200 bg-rose-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs';
-    card.innerHTML = `
-      <div>
-        <div class="flex items-center gap-2">
-          <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-600 text-white">VACANT</span>
-          <span class="font-mono text-xs font-bold text-slate-700">${item.time} (${item.periodName})</span>
-        </div>
-        <h4 class="font-bold text-slate-900 text-base mt-1">${item.class} • ${item.subject} (${item.room})</h4>
-        <p class="text-xs text-slate-600">Primary Faculty: <strong>${item.teacher}</strong> (Leave Pending / Unassigned)</p>
-        ${recsHtml}
-      </div>
-      <button onclick="openSubstituteModal(${item.id})" class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>
-        <span>Assign Substitute</span>
-      </button>
-    `;
-    container.appendChild(card);
-  });
-}
 
 // Render dynamic HOD Substitute Management tab
 function renderHodSubstituteManagement() {
